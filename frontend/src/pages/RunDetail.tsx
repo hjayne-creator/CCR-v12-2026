@@ -487,7 +487,7 @@ export default function RunDetail() {
       </div>
 
       <div className="panel">
-        <h2>FAQ</h2>
+        <h2>App FAQs</h2>
         <div className="draft-block">
           <h3>What do rule ID prefixes mean?</h3>
           <table>
@@ -531,6 +531,49 @@ export default function RunDetail() {
           <p className="muted" style={{ margin: 0 }}>
             Each draft block should cite verified fact-ledger IDs (e.g. <span className="mono">C001</span>).
             That ties copy back to source excerpts checked by <span className="mono">ACC-002</span> / <span className="mono">ACC-003</span>.
+          </p>
+        </div>
+        <div className="draft-block">
+          <h3>What do Light / Medium / Heavy rewrite intensity mean?</h3>
+          <p style={{ marginTop: 0 }}>
+            Intensity applies only to <strong>title</strong>, <strong>overview</strong>, <strong>features</strong>, and{" "}
+            <strong>specifications</strong>. FAQs, comparison, and site benefits are always written fully when eligible.
+            Accuracy fixes always apply — even on light, false or unsupported claims and banned marketing language are corrected.
+          </p>
+          <table>
+            <thead>
+              <tr><th>Level</th><th>Guidance</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="mono">light</td>
+                <td>
+                  Edit in place against the customer baseline. Preserve sentence order and phrasing where still true
+                  and policy-compliant. Change only unsupported/false claims, banned language, spelling/terminology,
+                  and clearly decision-critical missing verified facts. Prefer the smallest wording change; do not
+                  move content into a different section.
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">medium</td>
+                <td>
+                  Keep the section&apos;s role and rough skeleton from the baseline. Sentences may be rewritten and
+                  reordered for clarity, and verified claims covered, but do not freely re-author from scratch when
+                  baseline content is still accurate.
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">heavy</td>
+                <td>
+                  Author the section from the verified claims ledger. Baseline is optional product context only —
+                  customer phrasing and structure are not preserved.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="muted" style={{ marginTop: 8 }}>
+            If a dialed section has no usable baseline scrape text, intensity is defaulted to{" "}
+            <span className="mono">heavy</span> for that section (shown as a rewrite fallback on the run).
           </p>
         </div>
       </div>
