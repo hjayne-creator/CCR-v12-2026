@@ -184,7 +184,7 @@ export default function RunDetail() {
               {fallbacks.map((f) => (
                 <li key={f.section}>
                   <span className="mono">{f.section}</span>: requested {f.requested}, effective {f.effective}
-                  {" "}({f.reason.replaceAll("_", " ")})
+                  {" "}({f.reason.replace(/_/g, " ")})
                 </li>
               ))}
             </ul>
@@ -222,7 +222,7 @@ export default function RunDetail() {
                       <td className="mono">{f.section}</td>
                       <td><span className="badge">{f.requested}</span></td>
                       <td><span className="badge fail">{f.effective}</span></td>
-                      <td>{f.reason.replaceAll("_", " ")}</td>
+                      <td>{f.reason.replace(/_/g, " ")}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -244,7 +244,7 @@ export default function RunDetail() {
                     <tr key={`${o.attribute}-${o.baseline_value}`}>
                       <td className="mono">{o.attribute}</td>
                       <td>{o.baseline_value}</td>
-                      <td><span className="badge flag">{o.reason.replaceAll("_", " ")}</span></td>
+                      <td><span className="badge flag">{o.reason.replace(/_/g, " ")}</span></td>
                     </tr>
                   ))}
                 </tbody>
