@@ -102,6 +102,38 @@ th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; colo
 .draft-block h3 { margin: 0 0 6px; font-size: 0.95rem; }
 .claim-ids { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); }
 
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+@media (max-width: 720px) {
+  .compare-grid { grid-template-columns: 1fr; }
+}
+.compare-col {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.compare-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-bottom: 8px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.compare-body {
+  white-space: pre-wrap;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--ink);
+  margin: 0;
+  font-family: inherit;
+}
+
 textarea {
   width: 100%;
   font: inherit;

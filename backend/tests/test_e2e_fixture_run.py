@@ -42,9 +42,10 @@ async def test_full_fixture_pipeline(tmp_path, monkeypatch):
         assert run is not None
         assert run.status in {"released", "completed", "failed"}
         stages = session.exec(select(StageResult).where(StageResult.run_id == run_id).order_by(StageResult.stage)).all()
-        assert [s.stage for s in stages] == [1, 2, 3, 4, 5, 6]
+        assert [s.stage for s in stages] == [1, 2, 3, 4, 5, 6, 7]
         assert all(s.status in {"passed", "failed"} for s in stages)
         qc = next(s for s in stages if s.stage == 6)
+        change = next(s for s in stages if s.stage == 7)
         compliance = (qc.artifact or {}).get("compliance") or {}
         results = compliance.get("results") or []
         rule_ids = {r["rule_id"] for r in results}
@@ -56,5 +57,8 @@ async def test_full_fixture_pipeline(tmp_path, monkeypatch):
         assert faq["status"] == "PASS"
         assert compliance.get("disposition") in {"RELEASE", "HOLD", "REJECT"}
         assert (qc.artifact or {}).get("draft", {}).get("title")
+        assert change.status == "passed"
+        assert (change.artifact or {}).get("rewrite_policy", {}).get("default") == "medium"
+        assert (change.artifact or {}).get("sections")
 
     get_settings.cache_clear()

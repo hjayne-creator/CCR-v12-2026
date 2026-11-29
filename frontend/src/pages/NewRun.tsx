@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, RewriteLevel, RewritePolicy } from "../api";
 
 type ProviderCatalog = Record<
   string,
@@ -9,6 +9,18 @@ type ProviderCatalog = Record<
 
 const DEFAULT_URL =
   "https://www.sgs-engineering.com/sgs-3-ton-low-profile-trolley-jack";
+
+const LEVELS: RewriteLevel[] = ["light", "medium", "heavy"];
+
+type SectionKey = "title" | "overview" | "features" | "specifications";
+type SectionChoice = RewriteLevel | "default";
+
+const SECTION_LABELS: Record<SectionKey, string> = {
+  title: "Title",
+  overview: "Overview",
+  features: "Features",
+  specifications: "Specifications",
+};
 
 export default function NewRun() {
   const nav = useNavigate();
@@ -21,6 +33,13 @@ export default function NewRun() {
   const [extractProvider, setExtractProvider] = useState("openai");
   const [extractModel, setExtractModel] = useState("gpt-6-luna");
   const [useFixtures, setUseFixtures] = useState(false);
+  const [rewriteDefault, setRewriteDefault] = useState<RewriteLevel>("medium");
+  const [sectionOverrides, setSectionOverrides] = useState<Record<SectionKey, SectionChoice>>({
+    title: "default",
+    overview: "default",
+    features: "default",
+    specifications: "default",
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,6 +50,15 @@ export default function NewRun() {
   const writerModels = useMemo(() => providers[writerProvider] || [], [providers, writerProvider]);
   const qaModels = useMemo(() => providers[qaProvider] || [], [providers, qaProvider]);
   const extractModels = useMemo(() => providers[extractProvider] || [], [providers, extractProvider]);
+
+  function buildRewritePolicy(): RewritePolicy {
+    const policy: RewritePolicy = { default: rewriteDefault };
+    (Object.keys(SECTION_LABELS) as SectionKey[]).forEach((key) => {
+      const choice = sectionOverrides[key];
+      if (choice !== "default") policy[key] = choice;
+    });
+    return policy;
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -44,6 +72,7 @@ export default function NewRun() {
         qa: { provider: qaProvider, model: qaModel },
         extract: { provider: extractProvider, model: extractModel },
         use_fixtures: useFixtures,
+        rewrite_policy: buildRewritePolicy(),
       });
       nav(`/runs/${run.id}`);
     } catch (err) {
@@ -72,6 +101,46 @@ export default function NewRun() {
         <div className="field">
           <label htmlFor="url">Subject PDP URL</label>
           <input id="url" value={url} onChange={(e) => setUrl(e.target.value)} required />
+        </div>
+
+        <div className="field">
+          <label htmlFor="rewrite-default">Rewrite intensity (default)</label>
+          <select
+            id="rewrite-default"
+            value={rewriteDefault}
+            onChange={(e) => setRewriteDefault(e.target.value as RewriteLevel)}
+          >
+            {LEVELS.map((level) => (
+              <option key={level} value={level}>{level}</option>
+            ))}
+          </select>
+          <div className="muted" style={{ marginTop: 4, fontSize: "0.85rem" }}>
+            Controls how far title / overview / features / specs may diverge from the customer&apos;s existing copy.
+            FAQs and comparison are always written fully when eligible. Accuracy fixes always apply.
+          </div>
+        </div>
+
+        <div className="row" style={{ alignItems: "end" }}>
+          {(Object.keys(SECTION_LABELS) as SectionKey[]).map((key) => (
+            <div className="field" key={key}>
+              <label htmlFor={`rewrite-${key}`}>{SECTION_LABELS[key]} override</label>
+              <select
+                id={`rewrite-${key}`}
+                value={sectionOverrides[key]}
+                onChange={(e) =>
+                  setSectionOverrides((prev) => ({
+                    ...prev,
+                    [key]: e.target.value as SectionChoice,
+                  }))
+                }
+              >
+                <option value="default">Same as default ({rewriteDefault})</option>
+                {LEVELS.map((level) => (
+                  <option key={level} value={level}>{level}</option>
+                ))}
+              </select>
+            </div>
+          ))}
         </div>
 
         <div className="row">

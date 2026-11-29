@@ -18,7 +18,15 @@ from app.seed import seed_sgs
 
 router = APIRouter(prefix="/api", tags=["rules"])
 
-SCOPE_OPTIONS = ["scrape_subject", "research", "scrape_sources", "facts", "write", "qc"]
+SCOPE_OPTIONS = [
+    "scrape_subject",
+    "research",
+    "scrape_sources",
+    "facts",
+    "write",
+    "qc",
+    "change_report",
+]
 PRIORITY_OPTIONS = ["MANDATORY", "PREFERRED"]
 VALIDATION_OPTIONS = ["CODE", "LLM", "HYBRID"]
 ON_FAILURE_OPTIONS = ["AUTO_CORRECT", "TARGETED_REPAIR", "FLAG", "FAIL"]

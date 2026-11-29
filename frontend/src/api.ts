@@ -1,5 +1,23 @@
 export type ModelChoice = { provider: string; model: string };
 
+export type RewriteLevel = "light" | "medium" | "heavy";
+
+export type RewritePolicy = {
+  default: RewriteLevel;
+  title?: RewriteLevel;
+  overview?: RewriteLevel;
+  features?: RewriteLevel;
+  specifications?: RewriteLevel;
+};
+
+export type ResolvedRewritePolicy = {
+  default: RewriteLevel;
+  title: RewriteLevel;
+  overview: RewriteLevel;
+  features: RewriteLevel;
+  specifications: RewriteLevel;
+};
+
 export type RunSummary = {
   id: number;
   url: string;
@@ -13,6 +31,7 @@ export type RunSummary = {
   error?: string | null;
   created_at: string;
   updated_at: string;
+  rewrite_policy?: ResolvedRewritePolicy | null;
 };
 
 export type RuleDef = {
@@ -63,6 +82,7 @@ export const api = {
     qa?: ModelChoice;
     extract?: ModelChoice;
     use_fixtures?: boolean;
+    rewrite_policy?: RewritePolicy;
   }) => req<RunSummary>("/api/runs", { method: "POST", body: JSON.stringify(body) }),
   getRun: (id: number) => req<Record<string, unknown>>(`/api/runs/${id}`),
   getRules: (slug: string) =>

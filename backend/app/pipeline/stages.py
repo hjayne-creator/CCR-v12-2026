@@ -1,4 +1,4 @@
-"""Six lean pipeline stages."""
+"""Lean pipeline stages (scrape → … → QC → change report)."""
 from __future__ import annotations
 
 import json
@@ -15,6 +15,15 @@ from app.adapters.firecrawl_client import FirecrawlClient, extract_markdown_html
 from app.adapters.llm import complete_json
 from app.adapters.search_provider import search_organic
 from app.adapters.search_types import SearchLocale, domain_of
+from app.engine.baseline_sections import extract_baseline_sections
+from app.engine.change_report import assemble_change_report
+from app.engine.rewrite_policy import (
+    apply_baseline_fallbacks,
+    band_instructions_for,
+    fallback_notes,
+    policy_from_run_overrides,
+)
+from app.engine.subject_specs import merge_subject_spec_claims, parse_spec_table_rows
 from app.engine.rules import load_client_rules, load_style_excerpt
 from app.engine.validators import (
     ValidationContext,
@@ -26,12 +35,17 @@ from app.engine.validators import (
 )
 from app.models.db import Client, LlmUsage, Run, Source, StageResult, utcnow
 from app.models.schemas import (
+    BaselineSections,
+    ChangeItem,
+    ChangeReport,
     ComplianceReport,
     FactLedger,
     IdentityResult,
     PdpDraft,
     PlannedSource,
     QcArtifact,
+    ResolvedRewritePolicy,
+    RewriteFallback,
     RuleResult,
     SourcePlan,
     SubjectBaseline,
@@ -48,6 +62,7 @@ STAGE_NAMES = {
     4: "facts",
     5: "write",
     6: "qc",
+    7: "change_report",
 }
 
 
@@ -87,6 +102,30 @@ class QaLLM(BaseModel):
     issues: list[QaIssueItem] = Field(default_factory=list)
     summary: str = ""
     repaired_draft: PdpDraft
+
+
+class ChangeReportCategories(BaseModel):
+    summary: str = ""
+    changes: list[ChangeItem] = Field(default_factory=list)
+
+
+def _subject_baseline_sections(session: Session, run: Run) -> BaselineSections:
+    subject = session.exec(
+        select(Source).where(Source.run_id == run.id, Source.role == "subject")
+    ).first()
+    title = (subject.title if subject else "") or ""
+    markdown = (subject.markdown if subject else "") or ""
+    return extract_baseline_sections(title=title, markdown=markdown)
+
+
+def _rewrite_context(
+    run: Run, session: Session
+) -> tuple[ResolvedRewritePolicy, ResolvedRewritePolicy, BaselineSections, list[RewriteFallback]]:
+    """Return (requested_policy, effective_policy, baseline, fallbacks)."""
+    requested = policy_from_run_overrides(run.model_overrides)
+    baseline = _subject_baseline_sections(session, run)
+    effective, fallbacks = apply_baseline_fallbacks(requested, baseline)
+    return requested, effective, baseline, fallbacks
 
 
 async def _record_usage(session: Session, run: Run, stage: int, role: str, meta: Any) -> None:
@@ -352,8 +391,11 @@ async def stage04_facts(
     sources = session.exec(select(Source).where(Source.run_id == run.id)).all()
     source_payload = []
     source_texts: dict[int, str] = {}
+    subject = next((s for s in sources if s.role == "subject"), None)
     for s in sources:
-        text = (s.markdown or "")[:8000]
+        # Give subject more room so technical-details tables are not truncated away
+        limit = 14000 if s.role == "subject" else 8000
+        text = (s.markdown or "")[:limit]
         source_texts[s.id] = s.markdown or s.html or ""
         source_payload.append(
             {
@@ -365,10 +407,11 @@ async def stage04_facts(
             }
         )
 
+    subject_spec_rows = parse_spec_table_rows(subject.markdown or "") if subject else []
+
     if use_fixtures:
         try:
             data = load_json("facts.json")
-            subject = next((s for s in sources if s.role == "subject"), None)
             if subject:
                 for claim in data.get("claims") or []:
                     for ev in claim.get("evidence") or []:
@@ -376,22 +419,39 @@ async def stage04_facts(
                         if ev.get("source_id") in (1, "1"):
                             ev["source_id"] = subject.id
             ledger = FactLedger.model_validate(data)
+            ledger = merge_subject_spec_claims(
+                ledger,
+                subject_source_id=subject.id if subject else None,
+                subject_markdown=(subject.markdown or "") if subject else "",
+            )
             return enforce_fact_excerpts(ledger, source_texts)
         except FileNotFoundError:
             pass
 
     system = _prompt("facts.md")
-    user = json.dumps({"sources": source_payload, "client": client.slug}, ensure_ascii=False)
+    user = json.dumps(
+        {
+            "sources": source_payload,
+            "client": client.slug,
+            "subject_spec_rows": subject_spec_rows,
+        },
+        ensure_ascii=False,
+    )
     ledger, meta = await complete_json(
         provider=extract_provider,
         model=extract_model,
         system=system,
         user=user,
         schema=FactLedger,
-        max_tokens=10000,
+        max_tokens=12000,
     )
     await _record_usage(session, run, 4, "extract", meta)
     session.commit()
+    ledger = merge_subject_spec_claims(
+        ledger,
+        subject_source_id=subject.id if subject else None,
+        subject_markdown=(subject.markdown or "") if subject else "",
+    )
     return enforce_fact_excerpts(ledger, source_texts)
 
 
@@ -527,6 +587,7 @@ async def stage05_write(
 
     all_sources = session.exec(select(Source).where(Source.run_id == run.id)).all()
     faq_ctx = research_faq_context(ledger=ledger, sources=list(all_sources))
+    requested, effective, baseline_sections, fallbacks = _rewrite_context(run, session)
 
     system = _prompt("write.md")
     user = json.dumps(
@@ -536,6 +597,12 @@ async def stage05_write(
             "max_words": (seo2.params.get("max_words") if seo2 else client.max_words),
             "allowed_site_benefits": (clt.params.get("allowed_site_benefits") if clt else []),
             "faq_rules": dict(faq_rule.params) if faq_rule else {"min_faqs": 3, "max_faqs": 6},
+            "rewrite_policy": effective.model_dump(),
+            "requested_rewrite_policy": requested.model_dump(),
+            "rewrite_fallbacks": [f.model_dump() for f in fallbacks],
+            "rewrite_fallback_notes": fallback_notes(fallbacks),
+            "rewrite_band_instructions": band_instructions_for(effective),
+            "baseline_sections": baseline_sections.model_dump(),
             "verified_claims": verified,
             "gaps": ledger.gaps,
             "research_gaps": faq_ctx["research_gaps"],
@@ -646,6 +713,7 @@ async def stage06_qc(
             for r in failed
         )
         if needs_llm or ((not use_fixtures) and any(r.status == "FLAG" for r in outcome.results)):
+            requested, effective, baseline_sections, fallbacks = _rewrite_context(run, session)
             system = _prompt("qc.md")
             user = json.dumps(
                 {
@@ -654,6 +722,12 @@ async def stage06_qc(
                     "draft": current.model_dump(),
                     "verified_claim_ids": [c.claim_id for c in ledger.claims if c.status == "VERIFIED"],
                     "gaps": ledger.gaps,
+                    "rewrite_policy": effective.model_dump(),
+                    "requested_rewrite_policy": requested.model_dump(),
+                    "rewrite_fallbacks": [f.model_dump() for f in fallbacks],
+                    "rewrite_fallback_notes": fallback_notes(fallbacks),
+                    "rewrite_band_instructions": band_instructions_for(effective),
+                    "baseline_sections": baseline_sections.model_dump(),
                 },
                 ensure_ascii=False,
             )
@@ -760,6 +834,72 @@ async def stage06_qc(
     )
     current.word_count = word_count(draft_to_plaintext(current))
     return QcArtifact(draft=current, compliance=compliance, repairs=repairs)
+
+
+async def stage07_change_report(
+    session: Session,
+    run: Run,
+    ledger: FactLedger,
+    draft: PdpDraft,
+    *,
+    extract_provider: str,
+    extract_model: str,
+    use_fixtures: bool = False,
+) -> ChangeReport:
+    requested, effective, baseline, fallbacks = _rewrite_context(run, session)
+    skeleton = assemble_change_report(
+        effective=effective,
+        baseline=baseline,
+        draft=draft,
+        requested=requested,
+        fallbacks=fallbacks,
+        ledger=ledger,
+    )
+
+    if use_fixtures:
+        return skeleton
+
+    system = _prompt("change_report.md")
+    user = json.dumps(
+        {
+            "rewrite_policy": effective.model_dump(),
+            "requested_rewrite_policy": requested.model_dump(),
+            "rewrite_fallbacks": [f.model_dump() for f in fallbacks],
+            "omitted_unverified": [o.model_dump() for o in skeleton.omitted_unverified],
+            "sections": [s.model_dump() for s in skeleton.sections],
+            "verified_claim_ids": [c.claim_id for c in ledger.claims if c.status == "VERIFIED"],
+        },
+        ensure_ascii=False,
+    )
+    try:
+        cats, meta = await complete_json(
+            provider=extract_provider,
+            model=extract_model,
+            system=system,
+            user=user,
+            schema=ChangeReportCategories,
+            max_tokens=4000,
+        )
+        await _record_usage(session, run, 7, "change_report", meta)
+        session.commit()
+        # Keep explicit fallback / omitted flags from code; merge LLM narrative changes
+        summary = cats.summary or skeleton.summary
+        if skeleton.omitted_unverified and "omitted" not in summary.lower():
+            attrs = ", ".join(o.attribute for o in skeleton.omitted_unverified[:8])
+            summary = f"{summary} Omitted baseline specs: {attrs}."
+        return ChangeReport(
+            rewrite_policy=effective,
+            requested_rewrite_policy=requested,
+            fallbacks=fallbacks,
+            omitted_unverified=skeleton.omitted_unverified,
+            summary=summary,
+            sections=skeleton.sections,
+            changes=cats.changes or skeleton.changes,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Change report LLM failed: %s", exc)
+        skeleton.summary = f"{skeleton.summary} (LLM categorisation skipped: {exc})"
+        return skeleton
 
 
 def _is_mandatory(pack, rule_id: str) -> bool:

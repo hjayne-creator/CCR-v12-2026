@@ -17,6 +17,7 @@ from app.pipeline.stages import (
     stage04_facts,
     stage05_write,
     stage06_qc,
+    stage07_change_report,
 )
 
 logger = logging.getLogger(__name__)
@@ -175,19 +176,52 @@ async def run_pipeline(run_id: int, *, use_fixtures: bool | None = None) -> None
                 use_fixtures=fx,
             )
             released = qc.compliance.disposition == "RELEASE"
+            qc_ok = released or qc.compliance.disposition == "HOLD"
             _finish_stage(
                 session,
                 row,
-                status="passed" if released or qc.compliance.disposition == "HOLD" else "failed",
+                status="passed" if qc_ok else "failed",
                 artifact=qc.model_dump(),
                 gate="QC-06",
             )
+            session.refresh(run)
+
+            # 7 — change report (best-effort; does not block release disposition)
+            row = _start_stage(session, run, 7)
+            try:
+                report = await stage07_change_report(
+                    session,
+                    run,
+                    ledger,
+                    qc.draft,
+                    extract_provider=models["extract"][0],
+                    extract_model=models["extract"][1],
+                    use_fixtures=fx,
+                )
+                _finish_stage(
+                    session,
+                    row,
+                    status="passed",
+                    artifact=report.model_dump(),
+                    gate="CHANGE-07",
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Change report stage failed: %s", exc)
+                _finish_stage(
+                    session,
+                    row,
+                    status="failed",
+                    error=str(exc),
+                    artifact={},
+                    gate="CHANGE-07",
+                )
+
             session.refresh(run)
             run.status = "released" if released else ("completed" if qc.compliance.disposition == "HOLD" else "failed")
             run.released = released
             run.completed_at = utcnow()
             run.updated_at = utcnow()
-            run.current_stage = 6
+            run.current_stage = 7
             if not released and qc.compliance.disposition == "REJECT":
                 run.error = "Mandatory compliance rules failed"
             session.add(run)

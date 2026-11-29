@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 
 from app.adapters.llm import catalog
 from app.models.db import Client, LlmUsage, Run, Source, StageResult, get_engine
+from app.engine.rewrite_policy import policy_from_run_overrides, resolve_rewrite_policy
 from app.models.schemas import CreateRunRequest, RunSummary
 from app.pipeline.orchestrator import run_pipeline
 from app.seed import seed_sgs
@@ -28,6 +29,7 @@ def _summary(run: Run) -> RunSummary:
         error=run.error,
         created_at=run.created_at.isoformat(),
         updated_at=run.updated_at.isoformat(),
+        rewrite_policy=policy_from_run_overrides(run.model_overrides),
     )
 
 
@@ -80,6 +82,8 @@ async def create_run(body: CreateRunRequest, background: BackgroundTasks) -> Run
             overrides["extract"] = body.extract.model_dump()
         if body.use_fixtures is not None:
             overrides["use_fixtures"] = body.use_fixtures
+        # Always persist resolved policy (default medium) so reruns/UI show what was used
+        overrides["rewrite_policy"] = resolve_rewrite_policy(body.rewrite_policy).model_dump()
 
         run = Run(
             client_id=client.id,
@@ -121,6 +125,7 @@ def get_run(run_id: int) -> dict[str, Any]:
         qc = next((s for s in stages if s.stage == 6), None)
         facts = next((s for s in stages if s.stage == 4), None)
         write = next((s for s in stages if s.stage == 5), None)
+        change = next((s for s in stages if s.stage == 7), None)
 
         return {
             "run": _summary(run).model_dump(),
@@ -167,6 +172,8 @@ def get_run(run_id: int) -> dict[str, Any]:
             "draft": (write.artifact if write and not qc else None) or ((qc.artifact or {}).get("draft") if qc else None),
             "compliance": ((qc.artifact or {}).get("compliance") if qc else None),
             "repairs": ((qc.artifact or {}).get("repairs") if qc else None),
+            "change_report": (change.artifact if change else None),
+            "rewrite_policy": policy_from_run_overrides(run.model_overrides).model_dump(),
         }
 
 

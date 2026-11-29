@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
+import { normalizeCompareText } from "../compareText";
 
 type Stage = {
   stage: number;
@@ -63,6 +64,9 @@ export default function RunDetail() {
     id: number; url: string; status: string; current_stage: number;
     identity_class?: string; cost_usd: number; input_tokens: number; output_tokens: number;
     released: boolean; error?: string;
+    rewrite_policy?: {
+      default: string; title: string; overview: string; features: string; specifications: string;
+    } | null;
   };
   const stages = (data.stages as Stage[]) || [];
   const compliance = data.compliance as {
@@ -72,6 +76,36 @@ export default function RunDetail() {
   const draft = data.draft as Draft | null;
   const ledger = data.fact_ledger as { claims?: Array<{ claim_id: string; statement: string; status: string; claim_type: string }>; gaps?: string[]; verified_count?: number } | null;
   const usage = (data.usage as Array<{ role: string; provider: string; model: string; cost_usd: number; input_tokens: number; output_tokens: number }>) || [];
+  const changeReport = data.change_report as {
+    summary?: string;
+    rewrite_policy?: {
+      default: string; title: string; overview: string; features: string; specifications: string;
+    };
+    requested_rewrite_policy?: {
+      default: string; title: string; overview: string; features: string; specifications: string;
+    };
+    fallbacks?: Array<{
+      section: string; requested: string; effective: string; reason: string;
+    }>;
+    omitted_unverified?: Array<{
+      section: string; attribute: string; baseline_value: string; reason: string;
+    }>;
+    sections?: Array<{
+      section: string;
+      intensity?: string | null;
+      baseline: string;
+      draft: string;
+      baseline_unavailable?: boolean;
+      requested_intensity?: string | null;
+    }>;
+    changes?: Array<{
+      section: string; category: string; summary: string; before?: string; after?: string; claim_ids?: string[];
+    }>;
+  } | null;
+  const policy = changeReport?.rewrite_policy || run.rewrite_policy;
+  const fallbacks = changeReport?.fallbacks || [];
+  const omittedUnverified = changeReport?.omitted_unverified || [];
+  const fallbackSections = new Set(fallbacks.map((f) => f.section));
 
   function downloadJson() {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -134,6 +168,28 @@ export default function RunDetail() {
           {run.released && <span className="badge released">released</span>}
           <span className="mono muted">${run.cost_usd.toFixed(4)} · {run.input_tokens + run.output_tokens} tokens</span>
         </div>
+        {policy && (
+          <p className="muted" style={{ marginTop: 12 }}>
+            Effective rewrite: default <span className="badge">{policy.default}</span>
+            {" · "}title <span className="badge">{policy.title}</span>
+            {" · "}overview <span className="badge">{policy.overview}</span>
+            {" · "}features <span className="badge">{policy.features}</span>
+            {" · "}specs <span className="badge">{policy.specifications}</span>
+          </p>
+        )}
+        {fallbacks.length > 0 && (
+          <div className="error" style={{ marginTop: 12 }}>
+            <strong>Baseline unavailable — defaulted to heavy:</strong>
+            <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+              {fallbacks.map((f) => (
+                <li key={f.section}>
+                  <span className="mono">{f.section}</span>: requested {f.requested}, effective {f.effective}
+                  {" "}({f.reason.replaceAll("_", " ")})
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {run.error && <p className="error" style={{ marginTop: 12 }}>{run.error}</p>}
         <div className="timeline">
           {stages.map((s) => (
@@ -148,6 +204,115 @@ export default function RunDetail() {
           <button type="button" className="secondary" onClick={downloadMarkdown} disabled={!draft}>Download Markdown</button>
         </div>
       </div>
+
+      {changeReport && (
+        <div className="panel">
+          <h2>Change report</h2>
+          {changeReport.summary && <p>{changeReport.summary}</p>}
+          {fallbacks.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <h3 style={{ marginTop: 0 }}>Intensity fallbacks</h3>
+              <table>
+                <thead>
+                  <tr><th>Section</th><th>Requested</th><th>Effective</th><th>Reason</th></tr>
+                </thead>
+                <tbody>
+                  {fallbacks.map((f) => (
+                    <tr key={f.section}>
+                      <td className="mono">{f.section}</td>
+                      <td><span className="badge">{f.requested}</span></td>
+                      <td><span className="badge fail">{f.effective}</span></td>
+                      <td>{f.reason.replaceAll("_", " ")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {omittedUnverified.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <h3 style={{ marginTop: 0 }}>Omitted baseline specifications</h3>
+              <p className="muted" style={{ marginTop: 0 }}>
+                Present on the subject page but missing from the draft (usually no usable verified claim).
+              </p>
+              <table>
+                <thead>
+                  <tr><th>Attribute</th><th>Baseline value</th><th>Reason</th></tr>
+                </thead>
+                <tbody>
+                  {omittedUnverified.map((o) => (
+                    <tr key={`${o.attribute}-${o.baseline_value}`}>
+                      <td className="mono">{o.attribute}</td>
+                      <td>{o.baseline_value}</td>
+                      <td><span className="badge flag">{o.reason.replaceAll("_", " ")}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {(changeReport.changes || []).length > 0 && (
+            <table>
+              <thead>
+                <tr><th>Section</th><th>Category</th><th>Summary</th></tr>
+              </thead>
+              <tbody>
+                {(changeReport.changes || []).map((c, i) => (
+                  <tr key={i}>
+                    <td className="mono">{c.section}</td>
+                    <td><span className="badge">{c.category}</span></td>
+                    <td>
+                      {c.summary}
+                      {(c.before || c.after) && (
+                        <div className="muted" style={{ fontSize: "0.85rem", marginTop: 6 }}>
+                          {c.before ? <div><strong>Before:</strong> {c.before}</div> : null}
+                          {c.after ? <div><strong>After:</strong> {c.after}</div> : null}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {(changeReport.sections || []).length > 0 && (
+            <>
+              <h3>Section side-by-side</h3>
+              {(changeReport.sections || []).map((s) => (
+                <div className="draft-block" key={s.section}>
+                  <h3 style={{ textTransform: "capitalize" }}>
+                    {s.section}
+                    {s.intensity ? <span className="badge" style={{ marginLeft: 8 }}>{s.intensity}</span> : null}
+                    {(s.baseline_unavailable || fallbackSections.has(s.section)) && (
+                      <span className="badge fail" style={{ marginLeft: 8 }}>
+                        baseline unavailable → heavy
+                        {s.requested_intensity ? ` (was ${s.requested_intensity})` : ""}
+                      </span>
+                    )}
+                  </h3>
+                  <div className="compare-grid">
+                    <div className="compare-col">
+                      <div className="compare-label">
+                        Baseline
+                        {(s.baseline_unavailable || fallbackSections.has(s.section)) ? " (not available)" : ""}
+                      </div>
+                      <div className="compare-body">
+                        {normalizeCompareText(s.baseline || "—", s.section) || "—"}
+                      </div>
+                    </div>
+                    <div className="compare-col">
+                      <div className="compare-label">Draft</div>
+                      <div className="compare-body">
+                        {normalizeCompareText(s.draft || "—", s.section) || "—"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
 
       {compliance && (
         <div className="panel">

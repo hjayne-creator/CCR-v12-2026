@@ -10,7 +10,24 @@ from pydantic import BaseModel, Field
 Priority = Literal["MANDATORY", "PREFERRED"]
 ValidationMethod = Literal["CODE", "LLM", "HYBRID"]
 OnFailure = Literal["AUTO_CORRECT", "TARGETED_REPAIR", "FLAG", "FAIL"]
-StageName = Literal["scrape_subject", "research", "scrape_sources", "facts", "write", "qc"]
+StageName = Literal[
+    "scrape_subject",
+    "research",
+    "scrape_sources",
+    "facts",
+    "write",
+    "qc",
+    "change_report",
+]
+
+RewriteLevel = Literal["light", "medium", "heavy"]
+ChangeCategory = Literal[
+    "corrected_inaccuracy",
+    "de_promoted_language",
+    "added_from_evidence",
+    "structure_only",
+    "preserved",
+]
 
 
 class RuleDef(BaseModel):
@@ -178,6 +195,80 @@ class QcArtifact(BaseModel):
     repairs: list[str] = Field(default_factory=list)
 
 
+class RewritePolicy(BaseModel):
+    """Per-run rewrite intensity. Section fields override `default` when set."""
+
+    default: RewriteLevel = "medium"
+    title: Optional[RewriteLevel] = None
+    overview: Optional[RewriteLevel] = None
+    features: Optional[RewriteLevel] = None
+    specifications: Optional[RewriteLevel] = None
+
+
+class ResolvedRewritePolicy(BaseModel):
+    default: RewriteLevel = "medium"
+    title: RewriteLevel = "medium"
+    overview: RewriteLevel = "medium"
+    features: RewriteLevel = "medium"
+    specifications: RewriteLevel = "medium"
+
+
+class RewriteFallback(BaseModel):
+    """Recorded when a dialed section had no usable baseline and was forced to heavy."""
+
+    section: str
+    requested: RewriteLevel
+    effective: RewriteLevel = "heavy"
+    reason: str = "baseline_unavailable"
+
+
+class BaselineSections(BaseModel):
+    title: str = ""
+    overview_text: str = ""
+    features_text: str = ""
+    specifications_text: str = ""
+    raw_excerpt: str = ""
+
+
+class SectionDiff(BaseModel):
+    section: str
+    intensity: Optional[RewriteLevel] = None
+    baseline: str = ""
+    draft: str = ""
+    baseline_unavailable: bool = False
+    requested_intensity: Optional[RewriteLevel] = None
+
+
+class ChangeItem(BaseModel):
+    section: str
+    category: ChangeCategory
+    summary: str
+    before: str = ""
+    after: str = ""
+    claim_ids: list[str] = Field(default_factory=list)
+
+
+class OmittedBaselineItem(BaseModel):
+    """Baseline content missing from the draft (e.g. spec rows without usable claims)."""
+
+    section: str = "specifications"
+    attribute: str
+    baseline_value: str = ""
+    reason: Literal["no_verified_claim", "omitted_despite_claim", "excluded_claim"] = (
+        "no_verified_claim"
+    )
+
+
+class ChangeReport(BaseModel):
+    rewrite_policy: ResolvedRewritePolicy
+    requested_rewrite_policy: Optional[ResolvedRewritePolicy] = None
+    fallbacks: list[RewriteFallback] = Field(default_factory=list)
+    omitted_unverified: list[OmittedBaselineItem] = Field(default_factory=list)
+    summary: str = ""
+    sections: list[SectionDiff] = Field(default_factory=list)
+    changes: list[ChangeItem] = Field(default_factory=list)
+
+
 # --- API ----------------------------------------------------------------------------------------
 
 class ModelChoice(BaseModel):
@@ -192,6 +283,7 @@ class CreateRunRequest(BaseModel):
     qa: Optional[ModelChoice] = None
     extract: Optional[ModelChoice] = None
     use_fixtures: Optional[bool] = None
+    rewrite_policy: Optional[RewritePolicy] = None
 
 
 class RunSummary(BaseModel):
@@ -207,6 +299,7 @@ class RunSummary(BaseModel):
     error: Optional[str] = None
     created_at: str
     updated_at: str
+    rewrite_policy: Optional[ResolvedRewritePolicy] = None
 
 
 class ClientOut(BaseModel):
