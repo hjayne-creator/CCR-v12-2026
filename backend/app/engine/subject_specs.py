@@ -20,14 +20,56 @@ def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
 
 
-def _attr_key(text: str) -> str:
-    """Normalize attribute labels for matching (drop unit tokens)."""
-    n = _norm(text)
+def clean_attribute(text: str) -> str:
+    """Display-clean an attribute label: strip bullets, bold markers, trailing colon."""
+    s = (text or "").strip()
+    s = re.sub(r"^[-*•#>\s]+", "", s)
+    s = s.replace("**", "").replace("__", "").strip()
+    s = re.sub(r"^[-*•\s]+", "", s)
+    # Collapse apostrophes so Jack's / Jack’s → Jacks (not "jack s")
+    s = re.sub(r"[''`′’]", "", s)
+    return s.rstrip(":").strip()
+
+
+_CANONICAL_ATTRS = {
+    "saddle": "saddle diameter",
+    "jacks saddle diameter": "saddle diameter",
+    "jack saddle diameter": "saddle diameter",
+    "jack s saddle diameter": "saddle diameter",  # curly-apostrophe residue if uncleaned
+    "max height": "max height",
+    "max lift height": "max height",
+    "maximum lift height": "max height",
+    "min height": "min height",
+    "min lift height": "min height",
+    "minimum lift height": "min height",
+}
+
+
+def canonical_attribute(text: str) -> str:
+    """Canonical attribute key: Maximum/Max/Min/Saddle aliases collapse to one key."""
+    n = _norm(clean_attribute(text))
     n = re.sub(r"\b(mm|cm|m|kg|g|cc|hp|w|db|v|ah)\b", " ", n)
+    n = re.sub(r"\bmaximum\b", "max", n)
+    n = re.sub(r"\bminimum\b", "min", n)
+    n = re.sub(r"\s+", " ", n).strip()
+    return _CANONICAL_ATTRS.get(n, n)
+
+
+def _attr_key(text: str) -> str:
+    """Normalize attribute labels for matching (canonical aliases + drop units)."""
+    return canonical_attribute(text)
+
+
+def _value_key(value: str) -> str:
+    """Value key for dedupe: 500 / 500mm / 500.0 mm are the same value."""
+    n = _norm(value)
+    n = re.sub(r"(\d)(mm|cm|kg|tonnes?|years?)\b", r"\1", n)
+    n = re.sub(r"\b(mm|cm|m|kg|g|cc|hp|w|db|v|ah|tonne|tonnes|year|years)\b", " ", n)
+    n = re.sub(r"(\d) 0$", r"\1", n)  # 110.0 -> "110 0" after _norm -> 110
     return re.sub(r"\s+", " ", n).strip()
 
 
-def _parse_table_lines(text: str) -> list[dict[str, str]]:
+def _parse_table_lines(text: str, *, dedupe: bool = True) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     seen: set[str] = set()
     for line in (text or "").splitlines():
@@ -39,11 +81,50 @@ def _parse_table_lines(text: str) -> list[dict[str, str]]:
             continue
         if len(cells) < 2 or not cells[0] or not cells[1]:
             continue
-        attr, value = cells[0].strip(), cells[1].strip()
+        attr, value = clean_attribute(cells[0]), cells[1].strip()
         if attr.lower() in _SKIP_ATTRS:
             continue
-        key = _attr_key(attr)
-        if not key or key in seen:
+        # Dedupe on canonical attribute + value so `Max Height: 500` and
+        # `Maximum Height: 500mm` are one row, not two.
+        key = f"{_attr_key(attr)}={_value_key(value)}"
+        if not _attr_key(attr) or (dedupe and key in seen):
+            continue
+        seen.add(key)
+        rows.append({"attribute": attr, "value": value, "excerpt": s})
+    return rows
+
+
+_BULLET_SPEC_RE = re.compile(
+    r"^[-*•]\s+(?:\*\*|__)?([^:]{2,60}?)(?:\*\*|__)?:\s*(.+)$"
+)
+_COLON_SPEC_RE = re.compile(r"^([^:|]{2,60}?):\s*(.+)$")
+
+
+def parse_spec_rows(text: str, *, dedupe: bool = True) -> list[dict[str, str]]:
+    """Pipe-table rows plus `- Label: value` / `Label: value` spec lines."""
+    rows = _parse_table_lines(text, dedupe=dedupe)
+    seen = {f"{_attr_key(r['attribute'])}={_value_key(r['value'])}" for r in rows}
+    for line in (text or "").splitlines():
+        s = line.strip()
+        if s.startswith("|"):
+            continue
+        m = _BULLET_SPEC_RE.match(s) or _COLON_SPEC_RE.match(s)
+        if not m:
+            continue
+        attr, value = clean_attribute(m.group(1)), m.group(2).strip().strip("*").strip()
+        if attr.lower() in _SKIP_ATTRS or not value:
+            continue
+        # Forum/list pages yield markdown-link "attributes" — not real specs.
+        # Keep bare unit parentheses like "(mm)"; reject [label](url) / raw URLs.
+        if re.search(r"\[[^\]]+\]\([^)]*\)|https?://", attr) or re.search(r"https?://", value):
+            continue
+        if attr.strip().startswith("[") and "](" in attr:
+            continue
+        # Spec-like values carry a number/unit or are short catalogue values.
+        if not re.search(r"\d", value) and len(value) > 40:
+            continue
+        key = f"{_attr_key(attr)}={_value_key(value)}"
+        if not _attr_key(attr) or (dedupe and key in seen):
             continue
         seen.add(key)
         rows.append({"attribute": attr, "value": value, "excerpt": s})
@@ -55,7 +136,7 @@ def parse_spec_table_rows(markdown: str) -> list[dict[str, str]]:
     md = markdown or ""
     sections = extract_baseline_sections(markdown=md)
     if sections.specifications_text.strip():
-        scoped = _parse_table_lines(sections.specifications_text)
+        scoped = parse_spec_rows(sections.specifications_text)
         if scoped:
             return scoped
     return _parse_table_lines(md)
@@ -80,10 +161,16 @@ def _claim_covers_spec(claim: Claim, attribute: str, value: str) -> bool:
             "color": ["color", "colour"],
             "material": ["material", "aluminium", "aluminum", "steel"],
             "ean": ["ean", "barcode"],
+            "saddle diameter": ["saddle"],
+            "max height": ["max height", "maximum height", "max lift"],
+            "min height": ["min height", "minimum height", "min lift"],
         }
-        head = attr_n.split()[0]
-        if head in aliases:
-            attr_hit = any(a in blob for a in aliases[head])
+        if attr_n in aliases:
+            attr_hit = any(a in blob for a in aliases[attr_n])
+        else:
+            head = attr_n.split()[0]
+            if head in aliases:
+                attr_hit = any(a in blob for a in aliases[head])
     if not attr_hit:
         return False
     if not val_n:
@@ -178,31 +265,50 @@ def _draft_has_attr(draft_attributes: list[str], attribute: str) -> bool:
     return False
 
 
-def find_omitted_baseline_specs(
+def classify_baseline_specs(
     *,
     baseline_specs_text: str,
     draft_attributes: list[str],
     ledger: FactLedger,
-) -> list[dict[str, str]]:
-    """Baseline spec rows missing from the draft, with reason vs the ledger."""
-    text = baseline_specs_text or ""
-    rows = parse_spec_table_rows(text)
-    if not rows:
-        # Normalized compare text uses `Attr: value` lines — rebuild a pseudo-table
-        synthetic_lines = []
-        for line in text.splitlines():
-            if ":" not in line:
-                continue
-            left, right = line.split(":", 1)
-            left, right = left.strip(), right.strip()
-            if left and right:
-                synthetic_lines.append(f"| {left} | {right} |")
-        rows = _parse_table_lines("\n".join(synthetic_lines))
+    draft_text: str = "",
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Split baseline spec rows into (truly omitted, consolidated/present elsewhere).
 
+    Duplicate baseline representations (table row + prose row for the same
+    canonical attribute/value) and alias renames (Maximum Height -> Max Height,
+    Saddle -> Jacks Saddle Diameter) are consolidated, never omitted.
+    """
+    rows = parse_spec_rows(baseline_specs_text or "", dedupe=False)
     omitted: list[dict[str, str]] = []
+    consolidated: list[dict[str, str]] = []
+    seen_present: set[str] = set()
+    draft_blob = _norm(draft_text)
     for row in rows:
         attr, value = row["attribute"], row["value"]
+        canon_val = f"{_attr_key(attr)}={_value_key(value)}"
         if _draft_has_attr(draft_attributes, attr):
+            if canon_val in seen_present:
+                consolidated.append(
+                    {
+                        "section": "specifications",
+                        "attribute": attr,
+                        "baseline_value": value,
+                        "reason": "consolidated_duplicate",
+                    }
+                )
+            seen_present.add(canon_val)
+            continue
+        # Present in draft prose/features under another label (e.g. Saddle in a feature).
+        head = _attr_key(attr).split()[0] if _attr_key(attr) else ""
+        if draft_blob and head and len(head) > 3 and head in draft_blob and _norm(value).split()[0] in draft_blob:
+            consolidated.append(
+                {
+                    "section": "specifications",
+                    "attribute": attr,
+                    "baseline_value": value,
+                    "reason": "present_elsewhere",
+                }
+            )
             continue
         covering = [c for c in ledger.claims if _claim_covers_spec(c, attr, value)]
         if not covering:
@@ -219,4 +325,21 @@ def find_omitted_baseline_specs(
                 "reason": reason,
             }
         )
+    return omitted, consolidated
+
+
+def find_omitted_baseline_specs(
+    *,
+    baseline_specs_text: str,
+    draft_attributes: list[str],
+    ledger: FactLedger,
+    draft_text: str = "",
+) -> list[dict[str, str]]:
+    """Baseline spec rows truly missing from the draft, with reason vs the ledger."""
+    omitted, _ = classify_baseline_specs(
+        baseline_specs_text=baseline_specs_text,
+        draft_attributes=draft_attributes,
+        ledger=ledger,
+        draft_text=draft_text,
+    )
     return omitted

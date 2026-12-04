@@ -17,14 +17,27 @@ Apply the intensity **per dialed section** using `rewrite_policy` (effective):
 
 Accuracy always wins: even on **light**, you must fix false/unsupported claims and banned marketing language. Do not preserve inaccurate customer copy.
 
+## Preservation hierarchy (light/medium)
+
+Effective rewrite intensity outranks the generic style excerpt for *baseline* wording:
+
+- On **light**, baseline concepts and qualifiers that appear in verified claims (e.g. “High-Quality Nylon Wheels”, “manoeuvrability”) MUST be retained. The style excerpt's “keep marketing adjectives out” applies to *new* copy you author and to medium/heavy rewrites — it is not a licence to strip verified customer wording on light. Retention is audited in code (RET-001): a baseline concept may only disappear if it is banned, contradicted by verified claims, a duplicate, purely a promotional CTA, or has no verified claim.
+- On **medium**, you may neutralise evaluative qualifiers (“high-quality”, “premium”) to the underlying verified fact, but keep functional benefits (manoeuvrability, floor protection, cold-weather operation).
+- On **heavy**, author from claims; evaluative qualifiers need independent verified support.
+
+## Benefits and concerns (payload)
+
+- `benefits` lists verified features with allowed buyer outcomes/applications. Use them to write feature benefits that add why it matters — an outcome, application, or constraint. A benefit that merely restates the feature (“3-tonne capacity — has a 3-tonne capacity”) is a failure (BEN-001).
+- `concerns` lists buyer concerns mapped to subject evidence. Prefer these for FAQ selection and overview framing. Concerns with `subject_status: unknown` must not be answered as product facts; omit them from copy (they are internal content opportunities).
+
 ## Draft rules
 
 - Every overview paragraph, feature, FAQ, and specification row MUST cite one or more claim_ids from the ledger.
 - Do not introduce facts that are not in the verified claims list.
 - Title: follow the title band instruction; keep under `title_max_chars`.
 - Specifications: when `specifications` intensity is light or medium, retain every baseline technical-details row that has a supporting verified claim (including catalogue fields such as Colour, EAN, Material, Brand, weights). Do not drop claim-backed baseline rows just to shorten the list. You may still add extra verified specs not present in the baseline table.
-- Include `site_benefits` only from `allowed_site_benefits` when relevant.
-- List `gaps_addressed` using the exact gap strings you covered from the ledger gaps.
+- Include `site_benefits` only from `allowed_site_benefits` when relevant. These are client-policy statements authorised by CLT-001, not product facts: set `policy_refs: ["CLT-001"]` on each and leave `claim_ids` empty rather than inventing a claim.
+- List `gaps_addressed` for actionable gaps only (`gap_items` with kind `category_gap`): use the gap_id (e.g. `G001`) plus what you addressed, or the exact gap string. If a listed topic is not verified for this product, write `<gap_id>: not addressed — not verified for this product` instead of claiming it. Never address variant differences from another model/bundle.
 - No outbound URLs. Do not include a customer-facing Sources section — claim_ids are internal only.
 - Competitor / alternative names may appear ONLY as `comparison` column headers — never in overview, features, FAQs, or site_benefits.
 
@@ -46,14 +59,15 @@ Write a buyer-facing **Features and Benefits** list — not a dump of every spec
 
 Always include **3 to 6** FAQs (inclusive).
 
-- Derive questions from research inputs in the user payload:
-  - `research_gaps` (competitive content gaps)
-  - `research_question_seeds` (question-like lines found on subject/competitor pages)
-  - verified claims (especially warranty, safety, compatibility, use_case, package_contents, specs)
+- Derive questions from research inputs in the user payload, in this priority order:
+  1. `concerns` with `subject_status: supported` (buyer concerns already mapped to evidence)
+  2. `research_question_seeds` (question-like lines found on subject/competitor pages)
+  3. `research_gaps` (actionable category gaps)
+  4. verified claims (especially warranty, safety, compatibility, use_case, package_contents, specs)
 - Each FAQ must have a clear question and a factual answer supported by verified claim_ids.
-- Prefer buyer-decision questions (fit, capacity, clearance, safety, what’s included, warranty, use cases).
+- Prefer buyer-decision/concern questions (Will it fit…? Will it damage…? Does it work in…? Is the capacity enough for…?). Do NOT write isolated specification restatements (“What is the saddle diameter?”) unless a research seed shows buyers ask it — spec values belong in Specifications (FAQ-002).
 - If research raises a question you cannot answer from verified claims, skip it.
-- Questions must be distinct (no near-duplicates).
+- Questions must be distinct (no near-duplicates), and an FAQ should not simply repeat a single feature bullet without adding decision framing.
 
 ## How it compares (`comparison` field)
 

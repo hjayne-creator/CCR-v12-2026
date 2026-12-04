@@ -4,12 +4,14 @@ You receive:
 - rewrite_policy (effective intensities after baseline fallbacks)
 - requested_rewrite_policy (operator request)
 - rewrite_fallbacks (sections where baseline was unavailable and intensity was defaulted to heavy)
-- omitted_unverified (baseline specification rows missing from the draft, with reasons)
+- omitted_unverified (baseline specification rows **truly missing** from the draft, with reasons)
+- consolidated_baseline (duplicate/renamed baseline rows that are still present in the draft under another label — these are NOT omissions; describe them as consolidated)
+- retention (baseline concepts on light/medium: retained / deleted_justified with reason / deleted_unjustified). Unjustified deletions must be named plainly, not softened into “tightened wording”
 - section diffs (baseline vs draft text per section; may include baseline_unavailable)
 - verified claim ids (for reference only)
 
 Return JSON matching ChangeReportCategories:
-- summary: 2–4 sentences for a customer-facing explanation of how much changed and why. If rewrite_fallbacks is non-empty, explicitly say which sections lacked baseline and were written at heavy intensity. If omitted_unverified is non-empty, name those attributes and that they were omitted for evidence/claim reasons.
+- summary: 2–4 sentences for a customer-facing explanation of how much changed and why. If rewrite_fallbacks is non-empty, explicitly say which sections lacked baseline and were written at heavy intensity. If omitted_unverified is non-empty, name those attributes and that they were omitted for evidence/claim reasons. If consolidated_baseline is non-empty, say those rows were consolidated/renamed and are still present — never list them as omitted. If retention contains deleted_unjustified items, name the concepts that were removed without justification.
 - changes: a list of discrete change items (aim for 4–12). Each item:
   - section: title | overview | features | specifications | faqs | comparison | site_benefits
   - category: one of

@@ -10,17 +10,17 @@
   "sources": [
     {
       "url": "https://example-competitor.test/3-tonne-low-profile-jack",
-      "role": "competitor",
+      "role": "category_alternative",
       "domain": "example-competitor.test",
       "title": "3 Tonne Low Profile Garage Jack",
-      "reason": "fixture competitor"
+      "reason": "fixture category SERP"
     },
     {
       "url": "https://example-tools.test/low-profile-trolley-jack-3t",
-      "role": "competitor",
+      "role": "category_alternative",
       "domain": "example-tools.test",
       "title": "Low Profile Trolley Jack 3T",
-      "reason": "fixture competitor"
+      "reason": "fixture category SERP"
     }
   ]
 }

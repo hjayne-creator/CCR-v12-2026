@@ -1,6 +1,6 @@
 {
   "client_slug": "sgs-engineering",
-  "version": "1.3",
+  "version": "1.5",
   "hierarchy": [
     "factual_accuracy",
     "data_integrity",
@@ -13,18 +13,33 @@
       "rule_id": "ACC-001",
       "description": "Exact product identity must be preserved; do not invent part numbers or model names",
       "priority": "MANDATORY",
-      "scope": ["facts", "write", "qc"],
+      "scope": [
+        "facts",
+        "write",
+        "qc"
+      ],
       "validation_method": "HYBRID",
       "on_failure": "FAIL",
       "params": {
-        "definitive_identifiers": ["manufacturer product code", "manufacturer model"]
+        "definitive_identifiers": [
+          "GTIN (Global Trade Item Number)",
+          "UPC (Universal Product Code)",
+          "EAN (European Article Number)",
+          "ISBN (International Standard Book Number)",
+          "Manufacturer Part Number (MPN)",
+          "Manufacturer Model Number",
+          "Serial Number"
+        ]
       }
     },
     {
       "rule_id": "ACC-002",
       "description": "No unsupported product claims; every factual statement must cite verified claim_ids",
       "priority": "MANDATORY",
-      "scope": ["write", "qc"],
+      "scope": [
+        "write",
+        "qc"
+      ],
       "validation_method": "HYBRID",
       "on_failure": "TARGETED_REPAIR",
       "params": {}
@@ -33,7 +48,10 @@
       "rule_id": "ACC-003",
       "description": "Claim evidence excerpts must appear verbatim in stored source text",
       "priority": "MANDATORY",
-      "scope": ["facts", "qc"],
+      "scope": [
+        "facts",
+        "qc"
+      ],
       "validation_method": "CODE",
       "on_failure": "FAIL",
       "params": {}
@@ -42,7 +60,10 @@
       "rule_id": "ACC-004",
       "description": "Do not use untrusted domains as factual evidence",
       "priority": "MANDATORY",
-      "scope": ["research", "facts"],
+      "scope": [
+        "research",
+        "facts"
+      ],
       "validation_method": "CODE",
       "on_failure": "FAIL",
       "params": {
@@ -62,7 +83,10 @@
       "rule_id": "STY-001",
       "description": "Use UK English spelling",
       "priority": "MANDATORY",
-      "scope": ["write", "qc"],
+      "scope": [
+        "write",
+        "qc"
+      ],
       "validation_method": "CODE",
       "on_failure": "AUTO_CORRECT",
       "params": {
@@ -73,20 +97,20 @@
       "rule_id": "STY-002",
       "description": "Prohibit unsupported marketing language",
       "priority": "MANDATORY",
-      "scope": ["write", "qc"],
+      "scope": [
+        "write",
+        "qc"
+      ],
       "validation_method": "CODE",
       "on_failure": "AUTO_CORRECT",
       "params": {
         "banned_terms": [
           "best",
           "safest",
-          "professional-grade",
-          "industrial",
-          "UK-made",
-          "commercial use",
           "industry-leading",
           "unparalleled",
-          "exceptional performance"
+          "exceptional",
+          "industrial-grade"
         ]
       }
     },
@@ -94,7 +118,10 @@
       "rule_id": "STY-003",
       "description": "No outbound links; competitor names only allowed as comparison table column headers",
       "priority": "MANDATORY",
-      "scope": ["write", "qc"],
+      "scope": [
+        "write",
+        "qc"
+      ],
       "validation_method": "CODE",
       "on_failure": "AUTO_CORRECT",
       "params": {
@@ -107,7 +134,10 @@
       "rule_id": "SEO-001",
       "description": "Title must not exceed character limit",
       "priority": "MANDATORY",
-      "scope": ["write", "qc"],
+      "scope": [
+        "write",
+        "qc"
+      ],
       "validation_method": "CODE",
       "on_failure": "TARGETED_REPAIR",
       "params": {
@@ -119,7 +149,10 @@
       "rule_id": "SEO-002",
       "description": "Body copy must not exceed max word count",
       "priority": "MANDATORY",
-      "scope": ["write", "qc"],
+      "scope": [
+        "write",
+        "qc"
+      ],
       "validation_method": "CODE",
       "on_failure": "TARGETED_REPAIR",
       "params": {
@@ -130,18 +163,29 @@
       "rule_id": "FMT-001",
       "description": "Required output structure: title, overview, features, specifications",
       "priority": "MANDATORY",
-      "scope": ["write", "qc"],
+      "scope": [
+        "write",
+        "qc"
+      ],
       "validation_method": "CODE",
       "on_failure": "TARGETED_REPAIR",
       "params": {
-        "required_sections": ["title", "overview", "features", "specifications"]
+        "required_sections": [
+          "title",
+          "overview",
+          "features",
+          "specifications"
+        ]
       }
     },
     {
       "rule_id": "FAQ-001",
       "description": "Include 3–6 FAQs derived from research (gaps, competitor questions, verified product facts)",
       "priority": "MANDATORY",
-      "scope": ["write", "qc"],
+      "scope": [
+        "write",
+        "qc"
+      ],
       "validation_method": "CODE",
       "on_failure": "TARGETED_REPAIR",
       "params": {
@@ -156,19 +200,25 @@
     {
       "rule_id": "CMP-001",
       "description": "How it compares: table only when enough suitable alternatives share overlapping verified specs (Brand and Reseller)",
-      "priority": "MANDATORY",
-      "scope": ["write", "qc"],
+      "priority": "PREFERRED",
+      "scope": [
+        "write",
+        "qc"
+      ],
       "validation_method": "CODE",
       "on_failure": "TARGETED_REPAIR",
       "params": {
-        "min_alternatives": 3,
-        "max_alternatives": 5,
+        "min_alternatives": 2,
+        "max_alternatives": 4,
         "min_overlapping_specs": 2,
         "require_comparable_specs": true,
         "omit_when_insufficient": true,
         "drop_incomplete_rows": true,
         "column_label_style": "brand_model",
-        "allowed_identity": ["Brand", "Reseller"],
+        "allowed_identity": [
+          "Brand",
+          "Reseller"
+        ],
         "attribute_examples": [
           "dimensions",
           "capacity",
@@ -189,17 +239,73 @@
       "rule_id": "GEO-001",
       "description": "Address verified competitive content gaps when available",
       "priority": "PREFERRED",
-      "scope": ["facts", "write", "qc"],
+      "scope": [
+        "facts",
+        "write",
+        "qc"
+      ],
       "validation_method": "HYBRID",
+      "on_failure": "FLAG",
+      "params": {
+        "actionable_kinds": [
+          "category_gap"
+        ],
+        "accept_not_verified_response": true
+      }
+    },
+    {
+      "rule_id": "RET-001",
+      "description": "On light/medium, baseline concepts must be retained or deleted with a justification (banned, contradicted, duplicate, promotional-only, no verified claim)",
+      "priority": "MANDATORY",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "CODE",
+      "on_failure": "TARGETED_REPAIR",
+      "params": {}
+    },
+    {
+      "rule_id": "FAQ-002",
+      "description": "FAQs should be concern/decision-led, not isolated specification restatements",
+      "priority": "PREFERRED",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "CODE",
+      "on_failure": "FLAG",
+      "params": {
+        "spec_question_patterns": [
+          "what is the saddle diameter",
+          "what is the diameter",
+          "what is the weight",
+          "what is the length",
+          "what is the width"
+        ]
+      }
+    },
+    {
+      "rule_id": "BEN-001",
+      "description": "Feature benefits must add a buyer outcome, application, or constraint — not merely restate the feature",
+      "priority": "PREFERRED",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "CODE",
       "on_failure": "FLAG",
       "params": {}
     },
     {
       "rule_id": "CLT-001",
       "description": "Site benefits limited to approved SGS benefits",
-      "priority": "MANDATORY",
-      "scope": ["write", "qc"],
-      "validation_method": "LLM",
+      "priority": "PREFERRED",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "HYBRID",
       "on_failure": "TARGETED_REPAIR",
       "params": {
         "allowed_site_benefits": [
@@ -208,7 +314,8 @@
           "Available warranty and service support",
           "Delivery options",
           "Return policy"
-        ]
+        ],
+        "policy_ref": "CLT-001"
       }
     }
   ]

@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 SGS_SETTINGS = {
     "definitive_identifiers": ["manufacturer product code", "manufacturer model"],
     "banned_unsupported_claims": [
-        "best", "safest", "professional-grade", "industrial", "UK-made", "commercial use",
+        "best", "safest", "professional-grade", "industrial-grade", "UK-made", "commercial use",
     ],
     "uk_spelling": True,
     "allowed_site_benefits": [
@@ -40,6 +40,8 @@ def seed_sgs() -> Client:
                 untrusted_domains=[
                     "ebay.co.uk", "ebay.com", "gumtree.com", "preloved.co.uk",
                     "facebook.com", "reddit.com", "youtube.com", "quora.com",
+                    "pistonheads.com", "idealo.co.uk", "idealo.com",
+                    "pricerunner.com", "pricerunner.co.uk",
                 ],
                 owned_brands=["SGS", "NitroLift", "Rikä", "Rika"],
                 market_country="uk",
@@ -59,6 +61,12 @@ def seed_sgs() -> Client:
         else:
             client.rules_version = pack.version
             client.settings = SGS_SETTINGS
+            client.untrusted_domains = [
+                "ebay.co.uk", "ebay.com", "gumtree.com", "preloved.co.uk",
+                "facebook.com", "reddit.com", "youtube.com", "quora.com",
+                "pistonheads.com", "idealo.co.uk", "idealo.com",
+                "pricerunner.com", "pricerunner.co.uk",
+            ]
             session.add(client)
             session.commit()
             session.refresh(client)

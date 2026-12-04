@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Iterable
 
+from typing import Any
+
 from app.models.schemas import Claim, ClientRulesPack, FactLedger, PdpDraft, RuleDef, RuleResult
 
 UK_SPELLING: dict[str, str] = {
@@ -262,6 +264,9 @@ class ValidationContext:
     gaps: list[str] = field(default_factory=list)
     alternative_count: int = 0
     comparison_eligible: bool | None = None
+    baseline: Any = None  # BaselineSections, for RET-001
+    effective_policy: Any = None  # ResolvedRewritePolicy, for RET-001
+    comparison_funnel: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -645,8 +650,26 @@ def run_code_validators(
                 )
             )
         else:
-            addressed = set(draft.gaps_addressed or [])
-            missing = [g for g in gaps if g not in addressed]
+            addressed = list(draft.gaps_addressed or [])
+
+            def _gap_covered(gap: str) -> bool:
+                g = normalise_for_match(gap)
+                for entry in addressed:
+                    e = normalise_for_match(entry)
+                    if not e:
+                        continue
+                    if e == g or g[:40] in e or e[:40] in g:
+                        return True
+                    # Documented non-claim: "… remains unverified / not verified"
+                    g_toks = set(re.findall(r"[a-z0-9]+", g))
+                    e_toks = set(re.findall(r"[a-z0-9]+", e))
+                    if ("not verified" in e or "unverified" in e or "not addressed" in e) and (
+                        len(g_toks & e_toks) >= 2
+                    ):
+                        return True
+                return False
+
+            missing = [g for g in gaps if not _gap_covered(g)]
             results.append(
                 RuleResult(
                     rule_id="GEO-001",
@@ -655,6 +678,142 @@ def run_code_validators(
                     evidence="all gaps addressed" if not missing else f"unaddressed: {missing[:5]}",
                 )
             )
+
+    # RET-001 baseline retention (light/medium only, when context supplied)
+    if any(r.rule_id == "RET-001" for r in rules) and ctx.baseline is not None and ctx.effective_policy is not None:
+        from app.engine.retention import audit_retention, unjustified_deletions
+
+        banned_terms: list[str] = []
+        if "STY-002" in _rule_map(pack):
+            banned_terms = list(_rule_map(pack)["STY-002"].params.get("banned_terms") or [])
+        items = audit_retention(
+            baseline=ctx.baseline,
+            draft=draft,
+            effective=ctx.effective_policy,
+            ledger=ctx.ledger,
+            banned_terms=banned_terms,
+        )
+        bad = unjustified_deletions(items)
+        if not items:
+            results.append(
+                RuleResult(
+                    rule_id="RET-001",
+                    description=_rule_map(pack)["RET-001"].description,
+                    status="SKIP",
+                    evidence="no tracked baseline concepts in light/medium sections",
+                )
+            )
+        else:
+            results.append(
+                RuleResult(
+                    rule_id="RET-001",
+                    description=_rule_map(pack)["RET-001"].description,
+                    status="PASS" if not bad else "FAIL",
+                    evidence=(
+                        f"{len(items) - len(bad)}/{len(items)} baseline concepts retained or justifiably deleted"
+                        if not bad
+                        else "unjustified deletions: "
+                        + ", ".join(f"{i.section}:{i.concept}" for i in bad[:6])
+                    ),
+                )
+            )
+
+    # BEN-001 feature-benefit tautology (preferred)
+    if any(r.rule_id == "BEN-001" for r in rules):
+        outcome_words = {
+            "protect", "protects", "reduce", "reduces", "fit", "fits", "allow", "allows",
+            "operate", "operates", "intended", "help", "helps", "raise", "raises",
+            "support", "supports", "prevent", "prevents", "work", "works", "designed",
+            "suitable", "cover", "covers", "include", "includes", "under", "down",
+        }
+        stop = {"the", "a", "an", "and", "for", "with", "to", "of", "in", "on", "is", "has", "have"}
+        tautological: list[int] = []
+        for i, f in enumerate(draft.features or []):
+            feat_tokens = {t for t in re.findall(r"[a-z0-9]+", (f.feature or "").lower()) if t not in stop}
+            ben_tokens = [t for t in re.findall(r"[a-z0-9]+", (f.benefit or "").lower()) if t not in stop]
+            new_tokens = {t for t in ben_tokens if t not in feat_tokens}
+            if len(new_tokens) < 3 and not (set(ben_tokens) & outcome_words):
+                tautological.append(i)
+        results.append(
+            RuleResult(
+                rule_id="BEN-001",
+                description=_rule_map(pack)["BEN-001"].description,
+                status="PASS" if not tautological else "FLAG",
+                evidence=(
+                    "feature benefits add buyer outcomes"
+                    if not tautological
+                    else f"tautological feature benefits at indexes {tautological[:6]}"
+                ),
+            )
+        )
+
+    # FAQ-002 concern-led FAQs (preferred)
+    if any(r.rule_id == "FAQ-002" for r in rules):
+        patterns = [
+            p.lower()
+            for p in (_rule_map(pack)["FAQ-002"].params.get("spec_question_patterns") or [])
+        ]
+        spec_only = [
+            i
+            for i, q in enumerate(draft.faqs or [])
+            if any(p in re.sub(r"\s+", " ", (q.question or "").lower()).strip() for p in patterns)
+        ]
+        results.append(
+            RuleResult(
+                rule_id="FAQ-002",
+                description=_rule_map(pack)["FAQ-002"].description,
+                status="PASS" if not spec_only else "FLAG",
+                evidence=(
+                    "FAQs are concern/decision-led"
+                    if not spec_only
+                    else f"isolated spec-restatement FAQs at indexes {spec_only[:6]}"
+                ),
+            )
+        )
+
+    # CLT-001 site benefits (hybrid code side): approved list is the provenance
+    if any(r.rule_id == "CLT-001" for r in rules):
+        clt_rule = _rule_map(pack)["CLT-001"]
+        allowed = [normalise_for_match(a) for a in (clt_rule.params.get("allowed_site_benefits") or [])]
+        benefits = list(draft.site_benefits or [])
+        if not benefits:
+            results.append(
+                RuleResult(
+                    rule_id="CLT-001",
+                    description=clt_rule.description,
+                    status="SKIP",
+                    evidence="no site benefits written",
+                )
+            )
+        else:
+            bad_benefits = [
+                b.text for b in benefits
+                if normalise_for_match(b.text) not in allowed
+                and not any(normalise_for_match(b.text) in a or a in normalise_for_match(b.text) for a in allowed)
+            ]
+            results.append(
+                RuleResult(
+                    rule_id="CLT-001",
+                    description=clt_rule.description,
+                    status="PASS" if not bad_benefits else "FAIL",
+                    evidence=(
+                        "site benefits all client-approved (CLT-001 provenance)"
+                        if not bad_benefits
+                        else f"unapproved site benefits: {bad_benefits[:4]}"
+                    ),
+                )
+            )
+
+    # CMP funnel diagnostic: enrich SKIP evidence when funnel context supplied
+    if ctx.comparison_funnel:
+        for r in results:
+            if r.rule_id == "CMP-001" and r.status == "SKIP":
+                f = ctx.comparison_funnel
+                r.evidence = (
+                    f"omitted — planned distinct alternatives: {f.get('planned_distinct', 0)}, "
+                    f"scraped: {f.get('scraped', 0)}, with extracted specs: {f.get('with_specs', 0)}, "
+                    f"suitable: {f.get('suitable', 0)} (need {f.get('min_alternatives', 3)})"
+                )
 
     return ValidationOutcome(results=results, draft=draft, auto_fixes=auto_fixes)
 

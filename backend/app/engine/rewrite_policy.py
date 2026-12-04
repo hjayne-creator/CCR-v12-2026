@@ -25,6 +25,11 @@ BAND_INSTRUCTIONS: dict[RewriteLevel, str] = {
         "phrasing where still true and policy-compliant. Change only: unsupported or false "
         "claims, banned marketing language, spelling/terminology fixes, and clearly "
         "decision-critical missing verified facts. Prefer the smallest wording change. "
+        "Verified baseline qualifiers and benefits (e.g. 'High-Quality Nylon Wheels', "
+        "'manoeuvrability') MUST be retained — this band outranks generic style guidance "
+        "to remove marketing adjectives, which applies to newly authored copy. Every "
+        "baseline concept deleted without a banned/contradicted/duplicate/promotional "
+        "justification is a RET-001 failure. "
         "Do not relocate baseline content into a different draft section (e.g. do not move "
         "features/use-case bullets into overview) when this section's intensity is light."
     ),

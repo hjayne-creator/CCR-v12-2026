@@ -56,7 +56,12 @@ def _finish_stage(
     row.error = error
     row.finished_at = utcnow()
     if row.started_at:
-        row.duration_ms = int((row.finished_at - row.started_at).total_seconds() * 1000)
+        started = row.started_at
+        if started.tzinfo is None:  # SQLite round-trips datetimes as naive
+            from datetime import timezone
+
+            started = started.replace(tzinfo=timezone.utc)
+        row.duration_ms = int((row.finished_at - started).total_seconds() * 1000)
     session.add(row)
     session.commit()
 

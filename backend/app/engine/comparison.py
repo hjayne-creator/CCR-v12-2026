@@ -120,21 +120,55 @@ def suitable_alternatives(
         subject_texts = [c.statement for c in ledger.claims if c.status == "VERIFIED"]
     subject_keys = extract_spec_keys(subject_texts, dimension_tokens=dims)
 
+    from app.engine.insights import alternative_dedupe_key
+
     suitable: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
     for alt in alternatives:
         sid = alt.get("source_id")
         texts = claim_texts_for_source(ledger, int(sid)) if sid is not None else []
+        # Per-alternative spec extraction (code-parsed rows from the alt PDP)
+        # counts even when the LLM ledger made no claims citing that source.
+        spec_texts = [str(t) for t in (alt.get("spec_texts") or []) if str(t).strip()]
+        texts = texts + spec_texts
         if not texts:
-            # No verified claims from this source → not suitable
+            # No verified claims or extracted specs from this source → not suitable
             continue
         alt_keys = extract_spec_keys(texts, dimension_tokens=dims)
         overlap = subject_keys & alt_keys
         if len(overlap) >= min_overlap:
+            key = alternative_dedupe_key(
+                str(alt.get("url") or ""),
+                str(alt.get("title") or alt.get("label") or ""),
+                str(alt.get("domain") or ""),
+            )
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
             enriched = dict(alt)
             enriched["overlap_keys"] = sorted(overlap)
             enriched["overlap_count"] = len(overlap)
+            enriched["has_specs"] = bool(spec_texts)
             suitable.append(enriched)
     return suitable
+
+
+def comparison_funnel(
+    *,
+    planned_distinct: int,
+    scraped: int,
+    alternatives: list[dict[str, Any]],
+    suitable: list[dict[str, Any]],
+    min_alternatives: int,
+) -> dict[str, Any]:
+    """Stage counts so CMP omission reasons show where the funnel broke."""
+    return {
+        "planned_distinct": planned_distinct,
+        "scraped": scraped,
+        "with_specs": sum(1 for a in alternatives if a.get("spec_texts") or a.get("has_specs")),
+        "suitable": len(suitable),
+        "min_alternatives": min_alternatives,
+    }
 
 
 def drop_incomplete_comparison_rows(table: ComparisonTable | None) -> tuple[ComparisonTable | None, int]:

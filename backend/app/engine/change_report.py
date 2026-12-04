@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from app.engine.baseline_sections import draft_section_plaintext, normalize_compare_plaintext
 from app.engine.rewrite_policy import DIALED_SECTIONS, fallback_notes
-from app.engine.subject_specs import find_omitted_baseline_specs
+from app.engine.retention import audit_retention
+from app.engine.subject_specs import classify_baseline_specs
 from app.models.schemas import (
     BaselineSections,
     ChangeItem,
@@ -12,6 +13,7 @@ from app.models.schemas import (
     OmittedBaselineItem,
     PdpDraft,
     ResolvedRewritePolicy,
+    RetentionItem,
     RewriteFallback,
     RewriteLevel,
     SectionDiff,
@@ -179,15 +181,22 @@ def assemble_change_report(
         requested=requested_policy,
         fallbacks=fb,
     )
-    omitted_raw = find_omitted_baseline_specs(
+    from app.engine.baseline_sections import draft_section_plaintext as _dsp
+
+    omitted_raw, consolidated_raw = classify_baseline_specs(
         baseline_specs_text=next(
             (s.baseline for s in sections if s.section == "specifications"),
             baseline.specifications_text,
         ),
         draft_attributes=[s.attribute for s in draft.specifications],
         ledger=ledger or FactLedger(),
+        draft_text=_dsp(draft, "features") + "\n" + _dsp(draft, "overview"),
     )
     omitted = [OmittedBaselineItem.model_validate(x) for x in omitted_raw]
+    consolidated = [OmittedBaselineItem.model_validate(x) for x in consolidated_raw]
+    retention: list[RetentionItem] = audit_retention(
+        baseline=baseline, draft=draft, effective=effective, ledger=ledger or FactLedger()
+    )
 
     notes = fallback_notes(fb)
     default_summary = (
@@ -206,8 +215,38 @@ def assemble_change_report(
             f"{default_summary} Baseline specification rows omitted from draft: "
             f"{attrs}{more}."
         )
+    if consolidated:
+        attrs = ", ".join(o.attribute for o in consolidated[:8])
+        default_summary = (
+            f"{default_summary} Consolidated duplicate/renamed specification rows "
+            f"(still present in draft): {attrs}."
+        )
+    unjustified = [r for r in retention if r.status == "deleted_unjustified"]
+    if unjustified:
+        default_summary = (
+            f"{default_summary} Unjustified baseline deletions on light/medium: "
+            + ", ".join(f"{r.section}:{r.concept}" for r in unjustified[:6])
+            + "."
+        )
 
     base_changes = changes if changes is not None else heuristic_changes(sections, fallbacks=fb)
+    if changes is None:
+        base_changes = list(base_changes) + [
+            ChangeItem(
+                section=r.section,
+                category="de_promoted_language" if r.status != "retained" else "preserved",
+                summary=(
+                    f"Baseline concept '{r.concept}' retained."
+                    if r.status == "retained"
+                    else f"Baseline concept '{r.concept}' deleted "
+                    f"({'justified: ' + r.reason if r.reason else 'UNJUSTIFIED'})."
+                ),
+                before=r.baseline_excerpt,
+                after="",
+            )
+            for r in retention
+            if r.status != "retained" or False
+        ]
     if omitted and changes is None:
         base_changes = list(base_changes) + [
             ChangeItem(
@@ -228,6 +267,8 @@ def assemble_change_report(
         requested_rewrite_policy=requested_policy,
         fallbacks=fb,
         omitted_unverified=omitted,
+        consolidated_baseline=consolidated,
+        retention=retention,
         summary=summary or default_summary,
         sections=sections,
         changes=base_changes,

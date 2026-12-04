@@ -88,7 +88,11 @@ class IdentityResult(BaseModel):
 
 class PlannedSource(BaseModel):
     url: str
-    role: Literal["manufacturer", "competitor"]
+    # competitor = legacy/category alternative; exact_seller = same product sold elsewhere;
+    # category_alternative = distinct product a buyer might choose instead.
+    role: Literal[
+        "manufacturer", "competitor", "category_alternative", "exact_seller", "review"
+    ]
     domain: str = ""
     title: str = ""
     reason: str = ""
@@ -99,6 +103,7 @@ class SourcePlan(BaseModel):
     sources: list[PlannedSource] = Field(default_factory=list)
     search_provider: str = ""
     notes: list[str] = Field(default_factory=list)
+    category_queries: list[str] = Field(default_factory=list)
 
 
 class Evidence(BaseModel):
@@ -121,9 +126,48 @@ class Claim(BaseModel):
     target_location: str = "overview"
 
 
+GapKind = Literal[
+    "category_gap",
+    "variant_difference",
+    "uncorroborated_competitor_claim",
+    "subject_content_opportunity",
+]
+
+
+class GapItem(BaseModel):
+    """Structured gap. `FactLedger.gaps` keeps only actionable category_gap texts."""
+
+    gap_id: str = ""
+    text: str
+    kind: GapKind = "category_gap"
+    subject_status: Literal["supported", "contradicted", "unknown", "not_applicable"] = "unknown"
+
+
+class BenefitDerivation(BaseModel):
+    """Allowed buyer-outcome layer anchored to a verified claim (not a new fact)."""
+
+    claim_id: str
+    feature: str = ""
+    buyer_outcome: str = ""
+    applications: list[str] = Field(default_factory=list)
+
+
+class ConcernItem(BaseModel):
+    """Buyer concern / decision question mapped against subject evidence."""
+
+    theme: str
+    question: str = ""
+    subject_status: Literal["supported", "contradicted", "unknown"] = "unknown"
+    claim_ids: list[str] = Field(default_factory=list)
+    source: str = ""  # subject_feature | question_seed | category_gap | spec
+
+
 class FactLedger(BaseModel):
     claims: list[Claim] = Field(default_factory=list)
     gaps: list[str] = Field(default_factory=list)
+    gap_items: list[GapItem] = Field(default_factory=list)
+    benefits: list[BenefitDerivation] = Field(default_factory=list)
+    concerns: list[ConcernItem] = Field(default_factory=list)
     enforcement_notes: list[str] = Field(default_factory=list)
     verified_count: int = 0
     excluded_count: int = 0
@@ -132,6 +176,8 @@ class FactLedger(BaseModel):
 class TextBlock(BaseModel):
     text: str
     claim_ids: list[str] = Field(default_factory=list)
+    # Non-product provenance, e.g. ["CLT-001"] for client-approved site benefits.
+    policy_refs: list[str] = Field(default_factory=list)
 
 
 class FeatureItem(BaseModel):
@@ -254,9 +300,23 @@ class OmittedBaselineItem(BaseModel):
     section: str = "specifications"
     attribute: str
     baseline_value: str = ""
-    reason: Literal["no_verified_claim", "omitted_despite_claim", "excluded_claim"] = (
-        "no_verified_claim"
-    )
+    reason: Literal[
+        "no_verified_claim",
+        "omitted_despite_claim",
+        "excluded_claim",
+        "consolidated_duplicate",
+        "present_elsewhere",
+    ] = "no_verified_claim"
+
+
+class RetentionItem(BaseModel):
+    """One baseline concept tracked through a light/medium rewrite."""
+
+    section: str
+    concept: str
+    status: Literal["retained", "deleted_justified", "deleted_unjustified"] = "retained"
+    reason: str = ""  # banned | contradicted | duplicate | promotional_only | no_verified_claim | ""
+    baseline_excerpt: str = ""
 
 
 class ChangeReport(BaseModel):
@@ -264,6 +324,8 @@ class ChangeReport(BaseModel):
     requested_rewrite_policy: Optional[ResolvedRewritePolicy] = None
     fallbacks: list[RewriteFallback] = Field(default_factory=list)
     omitted_unverified: list[OmittedBaselineItem] = Field(default_factory=list)
+    consolidated_baseline: list[OmittedBaselineItem] = Field(default_factory=list)
+    retention: list[RetentionItem] = Field(default_factory=list)
     summary: str = ""
     sections: list[SectionDiff] = Field(default_factory=list)
     changes: list[ChangeItem] = Field(default_factory=list)

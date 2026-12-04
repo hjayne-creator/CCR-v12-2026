@@ -90,6 +90,12 @@ export default function RunDetail() {
     omitted_unverified?: Array<{
       section: string; attribute: string; baseline_value: string; reason: string;
     }>;
+    consolidated_baseline?: Array<{
+      section: string; attribute: string; baseline_value: string; reason: string;
+    }>;
+    retention?: Array<{
+      section: string; concept: string; status: string; reason?: string; baseline_excerpt?: string;
+    }>;
     sections?: Array<{
       section: string;
       intensity?: string | null;
@@ -105,6 +111,9 @@ export default function RunDetail() {
   const policy = changeReport?.rewrite_policy || run.rewrite_policy;
   const fallbacks = changeReport?.fallbacks || [];
   const omittedUnverified = changeReport?.omitted_unverified || [];
+  const consolidatedBaseline = changeReport?.consolidated_baseline || [];
+  const retentionItems = changeReport?.retention || [];
+  const unjustifiedDeletions = retentionItems.filter((r) => r.status === "deleted_unjustified");
   const fallbackSections = new Set(fallbacks.map((f) => f.section));
 
   function downloadJson() {
@@ -245,6 +254,50 @@ export default function RunDetail() {
                       <td className="mono">{o.attribute}</td>
                       <td>{o.baseline_value}</td>
                       <td><span className="badge flag">{o.reason.replace(/_/g, " ")}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {consolidatedBaseline.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <h3 style={{ marginTop: 0 }}>Consolidated specifications (still present)</h3>
+              <p className="muted" style={{ marginTop: 0 }}>
+                Duplicate or renamed baseline rows merged into the draft labels below — not omissions.
+              </p>
+              <table>
+                <thead>
+                  <tr><th>Attribute</th><th>Baseline value</th><th>Reason</th></tr>
+                </thead>
+                <tbody>
+                  {consolidatedBaseline.map((o) => (
+                    <tr key={`c-${o.attribute}-${o.baseline_value}`}>
+                      <td className="mono">{o.attribute}</td>
+                      <td>{o.baseline_value}</td>
+                      <td><span className="badge pass">{o.reason.replace(/_/g, " ")}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {unjustifiedDeletions.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <h3 style={{ marginTop: 0 }}>Unjustified baseline deletions (RET-001)</h3>
+              <p className="muted" style={{ marginTop: 0 }}>
+                Baseline concepts removed on light/medium without a banned, contradicted, duplicate, or promotional justification.
+              </p>
+              <table>
+                <thead>
+                  <tr><th>Section</th><th>Concept</th><th>Baseline excerpt</th></tr>
+                </thead>
+                <tbody>
+                  {unjustifiedDeletions.map((r) => (
+                    <tr key={`${r.section}-${r.concept}`}>
+                      <td className="mono">{r.section}</td>
+                      <td>{r.concept}</td>
+                      <td className="muted">{r.baseline_excerpt}</td>
                     </tr>
                   ))}
                 </tbody>

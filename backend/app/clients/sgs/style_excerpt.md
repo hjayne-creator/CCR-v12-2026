@@ -11,7 +11,7 @@ Write in the retailer’s direct product voice. Present verified details as fact
 ## Content priorities
 
 - Cover material verified claims (especially subject-derived specs, features, package contents, use cases); do not omit them just to shorten the draft.
-- Features should read like a Features and Benefits section: short capability label + one factual sentence with the key number/detail and buyer relevance. Keep marketing adjectives out (*powerful*, *premium*, *ample*, *renowned*); let the verified specs carry the point.
+- Features should read like a Features and Benefits section: short capability label + one factual sentence with the key number/detail and buyer relevance. Keep marketing adjectives out of *newly authored* copy (*powerful*, *premium*, *ample*, *renowned*, *industrial-grade*); let the verified specs carry the point. The noun phrase *industrial equipment* (or similar verified use-cases) is factual and may be retained — do not strip it as marketing language. Exception: on a **light** rewrite, verified baseline wording (e.g. “High-Quality Nylon Wheels”) is retained — intensity outranks this preference (RET-001).
 - Prefer specific, decision-useful details—dimensions, materials, compatibility, included components, intended use—over vague praise.
 - Prioritise by buyer importance, prominence in the verified facts, and relevance to search intent.
 - Explain purpose and intended user or application when the verified claims support it.
