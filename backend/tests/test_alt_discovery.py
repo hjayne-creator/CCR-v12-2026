@@ -149,3 +149,27 @@ def test_suitable_alternatives_dedupes_duplicate_urls():
     assert len(suitable) == 2
     domains = {a["domain"] for a in suitable}
     assert domains == {"rocwood.co.uk", "drapertools.com"}
+
+
+
+def test_tiktok_is_not_product_pdp():
+    assert not looks_like_pdp_url(
+        "https://www.tiktok.com/@sgs_engineering/video/7670191220760546582",
+        "Trolley Jack STJ3LP — Essential Garage",
+    )
+
+
+def test_alternative_dedupe_key_collapses_cross_domain_model_variants():
+    # Same underlying model code should dedupe across retailer domains.
+    k1 = alternative_dedupe_key(
+        "https://www.primetools.co.uk/product/bahco-bh13000-extra-compact-trolley-jack-3-tonne/",
+        "Bahco BH13000 Extra Compact Trolley Jack 3 Tonne",
+        "primetools.co.uk",
+    )
+    k2 = alternative_dedupe_key(
+        "https://sbtoolsuk.com/products/bahco-bahbh13000-bh13000-extra-compact-trolley-jack-3t",
+        "Bahco BAHBH13000 BH13000 Extra Compact Trolley Jack 3T",
+        "sbtoolsuk.com",
+    )
+    assert k1 == k2
+    assert k1.startswith("model|")

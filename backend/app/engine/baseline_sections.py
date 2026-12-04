@@ -186,11 +186,16 @@ def draft_section_plaintext(draft: PdpDraft, section: str) -> str:
         for f in draft.features:
             label = (f.feature or "").strip()
             benefit = (f.benefit or "").strip()
+            # Heading-style Perfect for: — keep as a non-bullet line
+            if re.fullmatch(r"(?i)perfect for:?", label):
+                lines.append("Perfect for:")
+                continue
             if label and benefit:
                 lines.append(f"- {label} — {benefit}")
             elif label or benefit:
                 lines.append(f"- {label or benefit}")
-        return "\n".join(lines).strip()
+        # Match baseline readability: blank line between feature items
+        return "\n\n".join(lines).strip()
     if section == "specifications":
         return "\n".join(
             f"{s.attribute}: {s.value}".strip(": ")
@@ -274,4 +279,16 @@ def normalize_compare_plaintext(text: str, *, section: str = "") -> str:
         if line == "" and (not compact or compact[-1] == ""):
             continue
         compact.append(line)
+
+    # Features: always space items like baseline (blank line between entries)
+    if section == "features":
+        spaced: list[str] = []
+        for line in compact:
+            if not line:
+                continue
+            if spaced:
+                spaced.append("")
+            spaced.append(line)
+        return "\n".join(spaced).strip()
+
     return "\n".join(compact).strip()

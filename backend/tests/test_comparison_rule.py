@@ -157,6 +157,7 @@ def test_cmp001_drops_incomplete_rows_then_passes():
                 ComparisonRow(dimension="Capacity", values=["3 tonne", "3 tonne", "2.5 tonne", "3 tonne"]),
                 ComparisonRow(dimension="Warranty", values=["1 year", "", "1 year", "2 year"]),
             ],
+            choose_if=["Choose SGS", "Choose Alt One", "Choose Alt Two", "Choose Alt Three"],
             claim_ids=["C1"],
         )
     )
@@ -193,6 +194,7 @@ def test_cmp001_passes_well_formed_table():
                 ComparisonRow(dimension="Capacity", values=["3 tonne", "3 tonne", "2.5 tonne", "3 tonne"]),
                 ComparisonRow(dimension="Min height", values=["85mm", "80mm", "90mm", "90mm"]),
             ],
+            choose_if=["Choose SGS", "Choose Alt One", "Choose Alt Two", "Choose Alt Three"],
             claim_ids=["C1"],
         )
     )

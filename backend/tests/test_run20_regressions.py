@@ -144,7 +144,12 @@ def test_cmp001_pass_when_eligible_table_present():
                     values=["3 tonne", "3 tonne", "3 tonne", "3 tonne"],
                 )
             ],
-            choose_if=["Choose this for a complete SGS kit.", "", "", ""],
+            choose_if=[
+                "Choose this for the SGS kit and warranty.",
+                "Choose Halfords for high-street pickup.",
+                "Choose Rocwood for a budget alternative.",
+                "Choose Hawkparts for online delivery.",
+            ],
             claim_ids=["C1"],
         ),
     )

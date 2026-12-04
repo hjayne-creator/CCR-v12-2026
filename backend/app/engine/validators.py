@@ -110,7 +110,16 @@ def draft_body_plaintext(draft: PdpDraft) -> str:
 
 
 def normalise_for_match(text: str) -> str:
-    return re.sub(r"\s+", " ", (text or "").lower()).strip()
+    """Collapse whitespace and strip markdown emphasis so excerpts match bold PDP copy.
+
+    Run #23 excluded use-case/feature claims because excerpts like
+    ``Automotive Repair: Lift cars…`` failed to match ``**Automotive Repair:** Lift…``.
+    """
+    s = (text or "").lower()
+    # Strip markdown bold/italic/code markers without removing word characters
+    s = re.sub(r"[*_`]+", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
 
 
 def excerpt_supported(excerpt: str, source_text: str) -> bool:
@@ -119,7 +128,14 @@ def excerpt_supported(excerpt: str, source_text: str) -> bool:
     src = normalise_for_match(source_text)
     if not ex or len(ex) < 8:
         return False
-    return ex in src
+    if ex in src:
+        return True
+    # Soft fallback: ignore colon/punctuation differences between label and body
+    ex_soft = re.sub(r"[:\-–—|]+", " ", ex)
+    ex_soft = re.sub(r"\s+", " ", ex_soft).strip()
+    src_soft = re.sub(r"[:\-–—|]+", " ", src)
+    src_soft = re.sub(r"\s+", " ", src_soft).strip()
+    return bool(ex_soft) and ex_soft in src_soft
 
 
 def apply_uk_spelling_to_draft(draft: PdpDraft) -> tuple[PdpDraft, list[str]]:
@@ -253,6 +269,78 @@ def apply_banned_terms_to_draft(draft: PdpDraft, banned: list[str]) -> tuple[Pdp
             draft.comparison.choose_if[i] = fixed
             changes.extend(c)
     return draft, changes
+
+
+def _validate_sty004_title(
+    title: str,
+    params: dict[str, Any],
+    *,
+    apply_fixes: bool,
+) -> tuple[str, list[str], list[str]]:
+    """Validate/fix STY-004 title style constraints."""
+    out = title or ""
+    issues: list[str] = []
+    fixes: list[str] = []
+
+    brand = (params.get("brand_prefix") or "SGS").strip()
+    require_sep = bool(params.get("require_separator", True))
+    remove_pid = bool(params.get("remove_product_id", True))
+    remove_legal = bool(params.get("remove_legal_tokens", True))
+    dash_only_for_ranges = bool(params.get("dash_only_for_ranges", True))
+    legal_tokens = list(params.get("legal_tokens") or ["TM", "™", "®", "©"])
+    raw_pid_patterns = list(params.get("product_id_patterns") or [r"\b[A-Z]{2,}\d[A-Z0-9-]*\b"])
+    pid_patterns = [re.compile(p.replace("\\\\", "\\")) for p in raw_pid_patterns]
+
+    if brand and not re.match(rf"^\s*{re.escape(brand)}\b", out, re.I):
+        issues.append(f"title must start with {brand}")
+        if apply_fixes:
+            out = f"{brand} {out}".strip()
+            fixes.append(f"prefixed brand: {brand}")
+
+    if require_sep and "|" not in out:
+        issues.append("title should use | to separate distinct elements")
+
+    if remove_legal:
+        found_legal = [tok for tok in legal_tokens if tok and tok.lower() in out.lower()]
+        if found_legal:
+            issues.append(f"contains legal marks: {', '.join(found_legal)}")
+            if apply_fixes:
+                for tok in found_legal:
+                    out = re.sub(re.escape(tok), "", out, flags=re.I)
+                fixes.append(f"removed legal marks: {', '.join(found_legal)}")
+
+    if remove_pid:
+        found_pid: list[str] = []
+        for rx in pid_patterns:
+            for m in rx.finditer(out):
+                token = (m.group(0) or "").strip()
+                if token and token.upper() != brand.upper():
+                    found_pid.append(token)
+        if found_pid:
+            uniq = list(dict.fromkeys(found_pid))
+            issues.append(f"contains product IDs: {', '.join(uniq[:6])}")
+            if apply_fixes:
+                for tok in uniq:
+                    out = re.sub(rf"\b{re.escape(tok)}\b", "", out)
+                fixes.append(f"removed product IDs: {', '.join(uniq[:6])}")
+
+    if dash_only_for_ranges:
+        # Allow hyphen-minus only between numbers (e.g. 80-500).
+        tmp = re.sub(r"\d+\s*-\s*\d+", "", out)
+        if "-" in tmp:
+            issues.append("dash (-) should be used for numeric ranges only")
+            if apply_fixes:
+                # Convert non-range separators to pipes.
+                out = re.sub(r"\s-\s", " | ", out)
+                fixes.append("converted non-range dashes to |")
+
+    if apply_fixes:
+        out = re.sub(r"\s*\|\s*", " | ", out)
+        out = re.sub(r"\s{2,}", " ", out)
+        out = re.sub(r"\|\s*\|", "|", out)
+        out = out.strip(" |-\u2013\u2014")
+        out = re.sub(r"\s{2,}", " ", out).strip()
+    return out, issues, fixes
 
 
 @dataclass
@@ -408,6 +496,45 @@ def run_code_validators(
             )
         )
 
+    # STY-004 title style/format
+    if any(r.rule_id == "STY-004" for r in rules):
+        sty4 = _rule_map(pack)["STY-004"]
+        new_title, issues, fixes = _validate_sty004_title(
+            draft.title or "",
+            dict(sty4.params or {}),
+            apply_fixes=apply_fixes,
+        )
+        if apply_fixes and fixes:
+            draft.title = new_title
+            auto_fixes.extend([f"STY-004: {f}" for f in fixes])
+            _, remaining, _ = _validate_sty004_title(
+                draft.title or "",
+                dict(sty4.params or {}),
+                apply_fixes=False,
+            )
+            results.append(
+                RuleResult(
+                    rule_id="STY-004",
+                    description=sty4.description,
+                    status="PASS" if not remaining else "FAIL",
+                    evidence=(
+                        f"auto-corrected: {', '.join(fixes)}"
+                        if not remaining
+                        else f"auto-corrected partially; remaining: {', '.join(remaining)}"
+                    ),
+                    auto_fixed=bool(fixes),
+                )
+            )
+        else:
+            results.append(
+                RuleResult(
+                    rule_id="STY-004",
+                    description=sty4.description,
+                    status="PASS" if not issues else "FAIL",
+                    evidence="title format OK" if not issues else "; ".join(issues),
+                )
+            )
+
     # SEO-001 title length
     if any(r.rule_id == "SEO-001" for r in rules):
         max_chars = int(_rule_map(pack)["SEO-001"].params.get("title_max_chars") or 150)
@@ -541,17 +668,27 @@ def run_code_validators(
                     if any(not (v or "").strip() for v in (row.values or [])):
                         problems.append(f"row {i} has empty cell(s)")
                         break
+            status = "PASS" if not problems else "FAIL"
+            evidence = (
+                f"table OK with {len((table.columns if table else []) or []) - 1} "
+                f"suitable alternatives"
+                if not problems and table
+                else "; ".join(problems)
+            )
+            if not problems and table:
+                cif = list(table.choose_if or [])
+                width = len(table.columns or [])
+                if width and (
+                    len(cif) != width or any(not (x or "").strip() for x in cif)
+                ):
+                    status = "FLAG"
+                    evidence += "; choose_if missing or incomplete (need one line per column)"
             results.append(
                 RuleResult(
                     rule_id="CMP-001",
                     description=cmp_rule.description,
-                    status="PASS" if not problems else "FAIL",
-                    evidence=(
-                        f"table OK with {len((table.columns if table else []) or []) - 1} "
-                        f"suitable alternatives"
-                        if not problems and table
-                        else "; ".join(problems)
-                    ),
+                    status=status,
+                    evidence=evidence,
                 )
             )
 
@@ -753,11 +890,16 @@ def run_code_validators(
             p.lower()
             for p in (_rule_map(pack)["FAQ-002"].params.get("spec_question_patterns") or [])
         ]
-        spec_only = [
-            i
-            for i, q in enumerate(draft.faqs or [])
-            if any(p in re.sub(r"\s+", " ", (q.question or "").lower()).strip() for p in patterns)
+        # Also catch "Is the STJ3LP a double-pump…?" / "What is the lifting range…?"
+        dynamic = [
+            re.compile(r"\bis\b.{0,40}\bdouble[ -]?pump\b", re.I),
+            re.compile(r"\bwhat is the lifting range\b", re.I),
         ]
+        spec_only = []
+        for i, q in enumerate(draft.faqs or []):
+            ql = re.sub(r"\s+", " ", (q.question or "").lower()).strip()
+            if any(p in ql for p in patterns) or any(rx.search(ql) for rx in dynamic):
+                spec_only.append(i)
         results.append(
             RuleResult(
                 rule_id="FAQ-002",

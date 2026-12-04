@@ -186,6 +186,10 @@ def test_normalize_compare_plaintext_features_and_specs():
     assert "- Low Profile Design — Fits under low-clearance vehicles." in norm
     assert "Perfect for" in norm
     assert "- Automotive Repair — Lift cars, trucks, and SUVs." in norm
+    # Blank line between feature items (baseline readability)
+    assert "\n\n- Low Profile Design" in norm
+    assert "\n\nPerfect for" in norm
+    assert "\n\n- Automotive Repair" in norm
 
     specs_md = """
 | Brand | SGS |

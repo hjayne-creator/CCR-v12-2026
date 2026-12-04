@@ -1,6 +1,6 @@
 {
   "client_slug": "sgs-engineering",
-  "version": "1.5",
+  "version": "1.6",
   "hierarchy": [
     "factual_accuracy",
     "data_integrity",
@@ -75,8 +75,204 @@
           "facebook.com",
           "reddit.com",
           "youtube.com",
-          "quora.com"
+          "quora.com",
+          "tiktok.com"
         ]
+      }
+    },
+    {
+      "rule_id": "BEN-001",
+      "description": "Feature benefits must add a buyer outcome, application, or constraint — not merely restate the feature",
+      "priority": "PREFERRED",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "CODE",
+      "on_failure": "FLAG",
+      "params": {}
+    },
+    {
+      "rule_id": "CLT-001",
+      "description": "Site benefits limited to approved SGS benefits",
+      "priority": "PREFERRED",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "HYBRID",
+      "on_failure": "TARGETED_REPAIR",
+      "params": {
+        "allowed_site_benefits": [
+          "UK customer support",
+          "Derby showroom / trade counter",
+          "Available warranty and service support",
+          "Delivery options",
+          "Return policy"
+        ],
+        "policy_ref": "CLT-001"
+      }
+    },
+    {
+      "rule_id": "CMP-001",
+      "description": "How it compares: table only when enough suitable alternatives share overlapping verified specs (Brand and Reseller)",
+      "priority": "PREFERRED",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "CODE",
+      "on_failure": "TARGETED_REPAIR",
+      "params": {
+        "min_alternatives": 2,
+        "max_alternatives": 3,
+        "min_overlapping_specs": 2,
+        "require_comparable_specs": true,
+        "omit_when_insufficient": true,
+        "drop_incomplete_rows": true,
+        "column_label_style": "brand_model",
+        "allowed_identity": [
+          "Brand",
+          "Reseller"
+        ],
+        "attribute_examples": [
+          "dimensions",
+          "capacity",
+          "material",
+          "electrical rating",
+          "mounting method",
+          "compatibility",
+          "warranty",
+          "included components"
+        ],
+        "tone": "neutral_selection_aid",
+        "no_inferred_values": true,
+        "no_inline_citations": true,
+        "sources_in_pdp": false
+      }
+    },
+    {
+      "rule_id": "FAQ-001",
+      "description": "Include 3–6 FAQs derived from research (gaps, competitor questions, verified product facts)",
+      "priority": "MANDATORY",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "CODE",
+      "on_failure": "TARGETED_REPAIR",
+      "params": {
+        "min_faqs": 3,
+        "max_faqs": 6,
+        "require_claim_ids": true,
+        "derive_from_research": true,
+        "distinct_questions": true,
+        "no_competitor_names": true
+      }
+    },
+    {
+      "rule_id": "FAQ-002",
+      "description": "FAQs should be concern/decision-led, not isolated specification restatements",
+      "priority": "PREFERRED",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "CODE",
+      "on_failure": "FLAG",
+      "params": {
+        "spec_question_patterns": [
+          "what is the saddle diameter",
+          "what is the diameter",
+          "what is the weight",
+          "what is the length",
+          "what is the width",
+          "what is the lifting range",
+          "is this a double pump",
+          "is this a double-pump",
+          "is the stj3lp a double-pump",
+          "is the stj3lp a double pump",
+          "double-pump trolley jack",
+          "double pump trolley jack"
+        ]
+      }
+    },
+    {
+      "rule_id": "FMT-001",
+      "description": "Required output structure: title, overview, features, specifications",
+      "priority": "MANDATORY",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "CODE",
+      "on_failure": "TARGETED_REPAIR",
+      "params": {
+        "required_sections": [
+          "title",
+          "overview",
+          "features",
+          "specifications"
+        ]
+      }
+    },
+    {
+      "rule_id": "GEO-001",
+      "description": "Address verified competitive content gaps when available",
+      "priority": "PREFERRED",
+      "scope": [
+        "facts",
+        "write",
+        "qc"
+      ],
+      "validation_method": "HYBRID",
+      "on_failure": "FLAG",
+      "params": {
+        "actionable_kinds": [
+          "category_gap"
+        ],
+        "accept_not_verified_response": true
+      }
+    },
+    {
+      "rule_id": "RET-001",
+      "description": "On light/medium, baseline concepts must be retained or deleted with a justification (banned, contradicted, duplicate, promotional-only, no verified claim)",
+      "priority": "MANDATORY",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "CODE",
+      "on_failure": "TARGETED_REPAIR",
+      "params": {}
+    },
+    {
+      "rule_id": "SEO-001",
+      "description": "Title must not exceed character limit",
+      "priority": "MANDATORY",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "CODE",
+      "on_failure": "TARGETED_REPAIR",
+      "params": {
+        "title_max_chars": 150,
+        "title_structure": "SGS + product name/category | key variant (e.g. colour); no product code; use | between distinct elements; reserve - for ranges only"
+      }
+    },
+    {
+      "rule_id": "SEO-002",
+      "description": "Body copy must not exceed max word count",
+      "priority": "MANDATORY",
+      "scope": [
+        "write",
+        "qc"
+      ],
+      "validation_method": "CODE",
+      "on_failure": "TARGETED_REPAIR",
+      "params": {
+        "max_words": 1500
       }
     },
     {
@@ -131,191 +327,31 @@
       }
     },
     {
-      "rule_id": "SEO-001",
-      "description": "Title must not exceed character limit",
-      "priority": "MANDATORY",
-      "scope": [
-        "write",
-        "qc"
-      ],
-      "validation_method": "CODE",
-      "on_failure": "TARGETED_REPAIR",
-      "params": {
-        "title_max_chars": 150,
-        "title_structure": "brand + model/size + product category + most useful verified specifications"
-      }
-    },
-    {
-      "rule_id": "SEO-002",
-      "description": "Body copy must not exceed max word count",
-      "priority": "MANDATORY",
-      "scope": [
-        "write",
-        "qc"
-      ],
-      "validation_method": "CODE",
-      "on_failure": "TARGETED_REPAIR",
-      "params": {
-        "max_words": 1500
-      }
-    },
-    {
-      "rule_id": "FMT-001",
-      "description": "Required output structure: title, overview, features, specifications",
-      "priority": "MANDATORY",
-      "scope": [
-        "write",
-        "qc"
-      ],
-      "validation_method": "CODE",
-      "on_failure": "TARGETED_REPAIR",
-      "params": {
-        "required_sections": [
-          "title",
-          "overview",
-          "features",
-          "specifications"
-        ]
-      }
-    },
-    {
-      "rule_id": "FAQ-001",
-      "description": "Include 3–6 FAQs derived from research (gaps, competitor questions, verified product facts)",
-      "priority": "MANDATORY",
-      "scope": [
-        "write",
-        "qc"
-      ],
-      "validation_method": "CODE",
-      "on_failure": "TARGETED_REPAIR",
-      "params": {
-        "min_faqs": 3,
-        "max_faqs": 6,
-        "require_claim_ids": true,
-        "derive_from_research": true,
-        "distinct_questions": true,
-        "no_competitor_names": true
-      }
-    },
-    {
-      "rule_id": "CMP-001",
-      "description": "How it compares: table only when enough suitable alternatives share overlapping verified specs (Brand and Reseller)",
+      "rule_id": "STY-004",
+      "description": "Title style/format: start with SGS; use | to separate distinct elements; reserve - for numeric ranges only; remove product IDs and TM/legal marks",
       "priority": "PREFERRED",
       "scope": [
-        "write",
-        "qc"
+        "qc",
+        "write"
       ],
       "validation_method": "CODE",
-      "on_failure": "TARGETED_REPAIR",
+      "on_failure": "AUTO_CORRECT",
       "params": {
-        "min_alternatives": 2,
-        "max_alternatives": 4,
-        "min_overlapping_specs": 2,
-        "require_comparable_specs": true,
-        "omit_when_insufficient": true,
-        "drop_incomplete_rows": true,
-        "column_label_style": "brand_model",
-        "allowed_identity": [
-          "Brand",
-          "Reseller"
+        "brand_prefix": "SGS",
+        "required_separator": "|",
+        "require_separator": true,
+        "remove_product_id": true,
+        "product_id_patterns": [
+          "\\\\b[A-Z]{2,}\\\\d[A-Z0-9-]*\\\\b"
         ],
-        "attribute_examples": [
-          "dimensions",
-          "capacity",
-          "material",
-          "electrical rating",
-          "mounting method",
-          "compatibility",
-          "warranty",
-          "included components"
+        "remove_legal_tokens": true,
+        "legal_tokens": [
+          "TM",
+          "™",
+          "®",
+          "©"
         ],
-        "tone": "neutral_selection_aid",
-        "no_inferred_values": true,
-        "no_inline_citations": true,
-        "sources_in_pdp": false
-      }
-    },
-    {
-      "rule_id": "GEO-001",
-      "description": "Address verified competitive content gaps when available",
-      "priority": "PREFERRED",
-      "scope": [
-        "facts",
-        "write",
-        "qc"
-      ],
-      "validation_method": "HYBRID",
-      "on_failure": "FLAG",
-      "params": {
-        "actionable_kinds": [
-          "category_gap"
-        ],
-        "accept_not_verified_response": true
-      }
-    },
-    {
-      "rule_id": "RET-001",
-      "description": "On light/medium, baseline concepts must be retained or deleted with a justification (banned, contradicted, duplicate, promotional-only, no verified claim)",
-      "priority": "MANDATORY",
-      "scope": [
-        "write",
-        "qc"
-      ],
-      "validation_method": "CODE",
-      "on_failure": "TARGETED_REPAIR",
-      "params": {}
-    },
-    {
-      "rule_id": "FAQ-002",
-      "description": "FAQs should be concern/decision-led, not isolated specification restatements",
-      "priority": "PREFERRED",
-      "scope": [
-        "write",
-        "qc"
-      ],
-      "validation_method": "CODE",
-      "on_failure": "FLAG",
-      "params": {
-        "spec_question_patterns": [
-          "what is the saddle diameter",
-          "what is the diameter",
-          "what is the weight",
-          "what is the length",
-          "what is the width"
-        ]
-      }
-    },
-    {
-      "rule_id": "BEN-001",
-      "description": "Feature benefits must add a buyer outcome, application, or constraint — not merely restate the feature",
-      "priority": "PREFERRED",
-      "scope": [
-        "write",
-        "qc"
-      ],
-      "validation_method": "CODE",
-      "on_failure": "FLAG",
-      "params": {}
-    },
-    {
-      "rule_id": "CLT-001",
-      "description": "Site benefits limited to approved SGS benefits",
-      "priority": "PREFERRED",
-      "scope": [
-        "write",
-        "qc"
-      ],
-      "validation_method": "HYBRID",
-      "on_failure": "TARGETED_REPAIR",
-      "params": {
-        "allowed_site_benefits": [
-          "UK customer support",
-          "Derby showroom / trade counter",
-          "Available warranty and service support",
-          "Delivery options",
-          "Return policy"
-        ],
-        "policy_ref": "CLT-001"
+        "dash_only_for_ranges": true
       }
     }
   ]

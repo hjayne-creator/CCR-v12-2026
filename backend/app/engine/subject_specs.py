@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from app.engine.baseline_sections import extract_baseline_sections
-from app.models.schemas import Claim, Evidence, FactLedger
+from app.models.schemas import Claim, Evidence, FactLedger, PdpDraft, SpecRow
 
 _SKIP_ATTRS = {
     "",
@@ -36,6 +36,8 @@ _CANONICAL_ATTRS = {
     "jacks saddle diameter": "saddle diameter",
     "jack saddle diameter": "saddle diameter",
     "jack s saddle diameter": "saddle diameter",  # curly-apostrophe residue if uncleaned
+    "h piston rod diameter": "piston rod diameter",
+    "piston rod diameter": "piston rod diameter",
     "max height": "max height",
     "max lift height": "max height",
     "maximum lift height": "max height",
@@ -343,3 +345,50 @@ def find_omitted_baseline_specs(
         draft_text=draft_text,
     )
     return omitted
+
+
+
+def dedupe_draft_specifications(draft: PdpDraft) -> list[str]:
+    """Collapse duplicate draft spec rows that share a canonical attribute (+ same value).
+
+    Prefer the cleaner label (without leading ``H -``) when merging piston/saddle aliases.
+    Returns auto-fix notes.
+    """
+    rows = list(draft.specifications or [])
+    if not rows:
+        return []
+    notes: list[str] = []
+    best: dict[str, SpecRow] = {}
+    order: list[str] = []
+    for row in rows:
+        key = _attr_key(row.attribute)
+        if not key:
+            continue
+        val_key = _value_key(row.value)
+        merge_key = f"{key}={val_key}" if val_key else key
+        existing = best.get(merge_key)
+        if existing is None:
+            best[merge_key] = row
+            order.append(merge_key)
+            continue
+        # Prefer shorter / non-"H -" attribute labels
+        cand = row.attribute or ""
+        cur = existing.attribute or ""
+        prefer_cand = False
+        if cand.lower().startswith("h -") and not cur.lower().startswith("h -"):
+            prefer_cand = False
+        elif cur.lower().startswith("h -") and not cand.lower().startswith("h -"):
+            prefer_cand = True
+        elif len(cand) < len(cur):
+            prefer_cand = True
+        if prefer_cand:
+            # Keep claim_ids union
+            row.claim_ids = list(dict.fromkeys([*(row.claim_ids or []), *(existing.claim_ids or [])]))
+            best[merge_key] = row
+        else:
+            existing.claim_ids = list(dict.fromkeys([*(existing.claim_ids or []), *(row.claim_ids or [])]))
+        notes.append(f"deduped spec '{cand}' into '{best[merge_key].attribute}'")
+    new_rows = [best[k] for k in order]
+    if len(new_rows) < len(rows):
+        draft.specifications = new_rows
+    return notes

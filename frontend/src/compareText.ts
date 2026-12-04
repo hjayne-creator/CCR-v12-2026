@@ -1,5 +1,6 @@
 /** Normalize baseline/draft compare text so both columns share one plain format. */
 export function normalizeCompareText(text: string, section = ""): string {
+  const sectionKey = (section || "").toLowerCase();
   const raw = (text || "").replace(/\r\n/g, "\n").trim();
   if (!raw || raw === "—") return raw;
 
@@ -12,6 +13,7 @@ export function normalizeCompareText(text: string, section = ""): string {
   for (const line of cleaned.split("\n")) {
     const s = line.trim();
     if (!s) {
+      if (sectionKey === "specifications") continue;
       if (linesOut.length && linesOut[linesOut.length - 1] !== "") linesOut.push("");
       continue;
     }
@@ -42,7 +44,7 @@ export function normalizeCompareText(text: string, section = ""): string {
       body = `${labeled[1].trim()} — ${labeled[2].trim()}`;
     }
 
-    if (section === "features" || section === "site_benefits" || !!bullet) {
+    if (sectionKey === "features" || sectionKey === "site_benefits" || (!!bullet && sectionKey !== "specifications")) {
       if (!body.startsWith("- ")) body = `- ${body}`;
     }
     linesOut.push(body);
@@ -53,5 +55,17 @@ export function normalizeCompareText(text: string, section = ""): string {
     if (line === "" && (!compact.length || compact[compact.length - 1] === "")) continue;
     compact.push(line);
   }
+
+  // Features: keep blank lines between items (match baseline readability)
+  if (sectionKey === "features") {
+    const spaced: string[] = [];
+    for (const line of compact) {
+      if (!line) continue;
+      if (spaced.length) spaced.push("");
+      spaced.push(line);
+    }
+    return spaced.join("\n").trim();
+  }
+
   return compact.join("\n").trim();
 }

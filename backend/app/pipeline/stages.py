@@ -40,6 +40,7 @@ from app.models.schemas import (
     ChangeReport,
     ComplianceReport,
     FactLedger,
+    FeatureItem,
     IdentityResult,
     PdpDraft,
     PlannedSource,
@@ -402,12 +403,45 @@ async def stage02_research(
         for h in (llm_out.alternative_name_hints or [])
         if (h or "").strip() and not re.search(r"https?://", h, re.I)
     ]
-    for hint in name_hints[: max(3, client.competitor_count)]:
-        hq = f'"{hint}" UK buy'
+    hint_queries = [f'"{h}" UK buy' for h in name_hints[: max(3, client.competitor_count)]]
+    # Generic category queries first in the list for notes, but search order below
+    # reserves slots for name-hint SERPs so they are not crowded out (Run #23).
+    for hq in hint_queries:
         if hq not in category_queries:
             category_queries.append(hq)
 
-    for q in category_queries[: 3 + len(name_hints[:3])]:
+    # Reserve up to half the pool (min 2) for name-hint hits before generic fill
+    hint_reserve = min(len(hint_queries), max(2, pool_target // 2), pool_target)
+
+    def _ingest_serp(results: list, *, reason: str, stop_at: int | None = None) -> None:
+        limit = stop_at if stop_at is not None else pool_target
+        for r in results:
+            if _alt_count() >= limit:
+                break
+            d = r.domain.lower()
+            if is_same_product(r.title or "", baseline.title, identity.product_name):
+                _add_exact_seller(r.url, r.title or "", d, f"{reason} same-product")
+            else:
+                _add_alternative(r.url, r.title or "", d, reason)
+
+    # 1) Name-hint SERPs first (manufacturer-class alts)
+    for hq in hint_queries:
+        if _alt_count() >= hint_reserve:
+            break
+        try:
+            hint_search = await search_organic(hq, locale, num=8)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Name-hint search failed for %r: %s", hq, exc)
+            continue
+        before = _alt_count()
+        _ingest_serp(hint_search.results, reason=f"name-hint search: {hq}", stop_at=hint_reserve)
+        if _alt_count() == before:
+            # Allow one more beyond reserve if this hint found nothing yet and pool has room
+            _ingest_serp(hint_search.results, reason=f"name-hint search: {hq}", stop_at=pool_target)
+
+    # 2) Generic category SERPs fill remaining slots
+    generic_queries = [q for q in category_queries if q not in hint_queries][:3]
+    for q in generic_queries:
         if _alt_count() >= pool_target:
             break
         try:
@@ -415,23 +449,11 @@ async def stage02_research(
         except Exception as exc:  # noqa: BLE001
             logger.warning("Category search failed for %r: %s", q, exc)
             continue
-        for r in cat_search.results:
-            if _alt_count() >= pool_target:
-                break
-            d = r.domain.lower()
-            # Same-product hits on category SERP become exact sellers; else alternatives
-            if is_same_product(r.title or "", baseline.title, identity.product_name):
-                _add_exact_seller(r.url, r.title or "", d, f"category SERP same-product: {q}")
-            else:
-                _add_alternative(r.url, r.title or "", d, f"category search: {q}")
+        _ingest_serp(cat_search.results, reason=f"category search: {q}", stop_at=pool_target)
 
     # Fallback: distinct PDPs from the original exact-product SERP
     if _alt_count() < min_alt:
-        for r in search.results:
-            if _alt_count() >= pool_target:
-                break
-            d = r.domain.lower()
-            _add_alternative(r.url, r.title or "", d, "organic distinct fallback")
+        _ingest_serp(search.results, reason="organic distinct fallback", stop_at=pool_target)
 
     notes = [
         f"category_queries={category_queries}",
@@ -697,7 +719,9 @@ def _alternatives_for_run(session: Session, run_id: int, *, brand_hints: list[st
             {
                 "source_id": s.id,
                 "title": title,
-                "label": brand_model_label(title, brand_hints=brand_hints),
+                "label": brand_model_label(
+                    title, brand_hints=brand_hints, domain=s.domain or ""
+                ),
                 "domain": s.domain,
                 "url": s.url,
                 "excerpt": excerpt,
@@ -740,6 +764,7 @@ def _suitable_for_run(
     subject_label = brand_model_label(
         (subject.title if subject else "") or run.url,
         brand_hints=client.owned_brands,
+        domain=(subject.domain if subject else "") or client.domain or "",
     )
     all_sources = session.exec(select(Source).where(Source.run_id == run.id)).all()
     planned_distinct = len(
@@ -809,6 +834,7 @@ async def stage05_write(
     seo2 = next((r for r in pack.rules if r.rule_id == "SEO-002"), None)
     clt = next((r for r in pack.rules if r.rule_id == "CLT-001"), None)
     faq_rule = next((r for r in pack.rules if r.rule_id == "FAQ-001"), None)
+    sty4 = next((r for r in pack.rules if r.rule_id == "STY-004"), None)
 
     from app.engine.faq_research import research_faq_context
 
@@ -824,6 +850,10 @@ async def stage05_write(
             "max_words": (seo2.params.get("max_words") if seo2 else client.max_words),
             "allowed_site_benefits": (clt.params.get("allowed_site_benefits") if clt else []),
             "faq_rules": dict(faq_rule.params) if faq_rule else {"min_faqs": 3, "max_faqs": 6},
+            "title_style_rule": {
+                "description": sty4.description,
+                "params": dict(sty4.params or {}),
+            } if sty4 else None,
             "rewrite_policy": effective.model_dump(),
             "requested_rewrite_policy": requested.model_dump(),
             "rewrite_fallbacks": [f.model_dump() for f in fallbacks],
@@ -868,6 +898,15 @@ async def stage05_write(
     )
     await _record_usage(session, run, 5, "writer", meta)
     _tag_site_benefits(draft, list((clt.params.get("allowed_site_benefits") if clt else []) or []))
+    from app.engine.subject_specs import dedupe_draft_specifications
+
+    dedupe_draft_specifications(draft)
+    _ensure_perfect_for_heading(draft)
+    # Prefer code-built brand+model labels over writer mangling ("Low" dropped, brand lost)
+    if draft.comparison and draft.comparison.columns is not None:
+        labels = [cmp_meta["subject_label"]] + [a["label"] for a in suitable]
+        if len(labels) == len(draft.comparison.columns):
+            draft.comparison.columns = labels
     finalize_comparison_draft(
         draft,
         eligible=comparison_eligible,
@@ -886,6 +925,49 @@ def _tag_site_benefits(draft: PdpDraft, allowed: list[str]) -> None:
         if norm in allowed_norm or any(norm in a or a in norm for a in allowed_norm if a):
             if "CLT-001" not in b.policy_refs:
                 b.policy_refs = list(b.policy_refs) + ["CLT-001"]
+
+
+def _ensure_perfect_for_heading(draft: PdpDraft) -> None:
+    """Preserve SGS-style 'Perfect for:' heading when use-case features are present."""
+    feats = list(draft.features or [])
+    if not feats:
+        return
+    if any((f.feature or "").strip().lower().startswith("perfect for") for f in feats):
+        return
+
+    usecase_keywords = (
+        "automotive repair",
+        "commercial applications",
+        "diy projects",
+        "ideal for",
+        "suitable for",
+    )
+    use_idxs = [
+        i for i, f in enumerate(feats)
+        if any(k in ((f.feature or "") + " " + (f.benefit or "")).lower() for k in usecase_keywords)
+    ]
+    if not use_idxs:
+        return
+
+    first = min(use_idxs)
+    use_feats = [feats[i] for i in use_idxs]
+    labels = [f.feature.strip().rstrip(":") for f in use_feats if (f.feature or "").strip()]
+    if not labels:
+        labels = ["automotive repair", "commercial applications", "DIY projects"]
+    summary = "; ".join(labels[:3])
+    claim_ids: list[str] = []
+    for f in use_feats:
+        claim_ids.extend(f.claim_ids or [])
+    claim_ids = list(dict.fromkeys(claim_ids))
+
+    heading = FeatureItem(
+        feature="Perfect for:",
+        benefit=f"{summary}.",
+        claim_ids=claim_ids,
+    )
+    feats.insert(first, heading)
+    draft.features = feats
+
 
 
 async def stage06_qc(
@@ -936,6 +1018,10 @@ async def stage06_qc(
     current = draft
 
     for round_i in range(1, max_rounds + 1):
+        from app.engine.subject_specs import dedupe_draft_specifications
+
+        dedupe_notes = dedupe_draft_specifications(current)
+        _ensure_perfect_for_heading(current)
         outcome = run_code_validators(
             pack,
             ValidationContext(
@@ -954,13 +1040,15 @@ async def stage06_qc(
             apply_fixes=True,
         )
         current = outcome.draft or current
+        if dedupe_notes:
+            repairs.extend([f"r{round_i}: {x}" for x in dedupe_notes])
         if outcome.auto_fixes:
             repairs.extend([f"r{round_i}: {x}" for x in outcome.auto_fixes])
 
         failed = [r for r in outcome.results if r.status == "FAIL"]
         # LLM QA only when material code failures remain that need repair (skip in fixture mode)
         needs_llm = (not use_fixtures) and any(
-            r.rule_id in {"ACC-002", "SEO-001", "SEO-002", "FMT-001", "FAQ-001", "CMP-001", "CLT-001", "RET-001"}
+            r.rule_id in {"ACC-002", "SEO-001", "SEO-002", "FMT-001", "FAQ-001", "CMP-001", "CLT-001", "RET-001", "STY-004"}
             for r in failed
         )
         if needs_llm or ((not use_fixtures) and any(r.status == "FLAG" for r in outcome.results)):
@@ -1018,6 +1106,7 @@ async def stage06_qc(
                             f"r{round_i}: restored eligible comparison table removed by LLM QA"
                         )
                 _tag_site_benefits(current, _allowed_benefits)
+                _ensure_perfect_for_heading(current)
                 repairs.append(f"r{round_i}: LLM repair — {qa_out.summary[:200]}")
                 # Re-run code validators after LLM repair
                 outcome = run_code_validators(

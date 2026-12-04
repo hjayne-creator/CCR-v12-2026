@@ -24,16 +24,22 @@ DEFAULT_DIMENSION_TOKENS: dict[str, tuple[str, ...]] = {
 }
 
 _BRAND_STOP = {
-    "the", "and", "for", "with", "low", "high", "new", "pro", "set", "kit",
-    "uk", "ltd", "limited", "official", "buy",
+    "the", "and", "for", "with", "new", "pro", "set", "kit",
+    "uk", "ltd", "limited", "official", "buy", "parts", "tools",
 }
+# Keep "low"/"high" — they are part of product names (Low Profile), not fluff.
 
 
 def normalize_label_text(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").strip())
 
 
-def brand_model_label(title: str, *, brand_hints: Iterable[str] | None = None) -> str:
+def brand_model_label(
+    title: str,
+    *,
+    brand_hints: Iterable[str] | None = None,
+    domain: str = "",
+) -> str:
     """Prefer a short brand + model style label from a long PDP title."""
     title = normalize_label_text(title)
     if not title:
@@ -44,9 +50,28 @@ def brand_model_label(title: str, *, brand_hints: Iterable[str] | None = None) -
         if re.search(rf"\b{re.escape(h)}\b", title, re.I):
             brand = h
             break
-    # Keep first ~8 meaningful tokens; drop trailing SEO fluff after common separators
-    core = re.split(r"\s[|–—-]\s|\s+\|\s+", title)[0]
+    # Trailing " | Hawk Parts" / " - RocwooD" often carries the brand
+    parts = re.split(r"\s[|–—-]\s|\s+\|\s+", title)
+    core = parts[0]
+    if not brand and len(parts) > 1:
+        trailing = parts[-1].strip()
+        # "Hawk Parts" / "Halfords UK" → first token as brand
+        t_tok = re.findall(r"[A-Za-z][A-Za-z0-9'’./-]*", trailing)
+        if t_tok and t_tok[0].lower() not in _BRAND_STOP:
+            brand = t_tok[0]
+    if not brand and domain:
+        host = domain.lower()
+        if host.startswith("www."):
+            host = host[4:]
+        root = host.split(".")[0]
+        # jcb-tools → JCB; hawkparts → Hawkparts; sip-group → SIP
+        root = root.split("-")[0]
+        if root and root not in {"www", "shop", "store", "m"}:
+            brand = root.upper() if len(root) <= 3 else root[:1].upper() + root[1:]
     tokens = re.findall(r"[A-Za-z0-9][A-Za-z0-9'’./-]*", core)
+    # Drop short store-prefix noise like "SB" before a real brand token.
+    if len(tokens) >= 2 and len(tokens[0]) <= 2 and re.search(r"[A-Za-z]", tokens[1]):
+        tokens = tokens[1:]
     kept: list[str] = []
     for tok in tokens:
         low = tok.lower()
@@ -58,6 +83,10 @@ def brand_model_label(title: str, *, brand_hints: Iterable[str] | None = None) -
     label = " ".join(kept) if kept else title
     if brand and brand.lower() not in label.lower():
         label = f"{brand} {label}"
+    # Trim trailing duplicate brand token (e.g. "... Jack SGS")
+    bits = label.split()
+    if len(bits) > 2 and brand and bits[-1].lower() == brand.lower() and bits[0].lower() == brand.lower():
+        label = " ".join(bits[:-1])
     return normalize_label_text(label)[:80]
 
 

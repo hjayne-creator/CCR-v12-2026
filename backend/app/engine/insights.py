@@ -287,16 +287,29 @@ def canonical_url(url: str) -> str:
 
 
 def alternative_dedupe_key(url: str, title: str = "", domain: str = "") -> str:
-    """Dedupe key preferring model codes, else domain + canonical path."""
-    codes = sorted(model_codes(title or ""))
+    """Dedupe key for alternatives.
+
+    Prefer model-code identity across domains (e.g. BH13000) so the same jack from
+    two retailers does not consume two comparison slots.
+    """
+    raw_codes = sorted(model_codes(title or ""), key=len)
+    # Collapse prefixed code variants (BAHBH13000 -> BH13000) when a suffix code exists.
+    codes: list[str] = []
+    for c in raw_codes:
+        if any(c != other and c.endswith(other) for other in raw_codes):
+            continue
+        codes.append(c)
+
     host = (domain or "").lower()
     if not host:
         from urllib.parse import urlparse
         host = (urlparse(url).hostname or "").lower()
     if host.startswith("www."):
         host = host[4:]
+
     if codes:
-        return f"{host}|{'|'.join(codes)}"
+        # Cross-domain dedupe by model code when available.
+        return f"model|{'|'.join(codes)}"
     return canonical_url(url) or f"{host}|{(title or '').lower()[:60]}"
 
 
@@ -315,6 +328,7 @@ _NON_PDP_HOSTS = (
     "quora.com",
     "twitter.com",
     "x.com",
+    "tiktok.com",
 )
 
 _NON_PDP_PATH_MARKERS = (

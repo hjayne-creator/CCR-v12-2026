@@ -53,7 +53,7 @@ Write a buyer-facing **Features and Benefits** list — not a dump of every spec
 - Do **not** turn thin label-only specs into features (e.g. “Aluminium material”, “Diaphragm carburettor”) unless you can write a factual benefit from verified claims. Put those in `specifications` instead.
 - Every feature must have a non-empty `benefit` that restates verified facts only — paraphrase freely; do not invent performance, durability, or efficiency claims.
 - If claims conflict (e.g. two tank figures), omit that feature rather than picking a side or inventing a benefit.
-- **Use-case clusters in the features baseline** (labels such as `Perfect for`, `Ideal for`, `Suitable for`, followed by automotive / commercial / DIY bullets) are part of Features when `features` intensity is light or medium. Keep them in `features` as claim-supported feature/benefit items (e.g. feature=`Automotive repair`, benefit=verified use-case sentence). Do **not** drop them or move them into `overview` solely for restructuring. Omit only when unverified, promotional CTA-only (e.g. “Upgrade your workspace…”), or banned marketing language with no remaining factual use-case claim.
+- **Use-case clusters in the features baseline** (labels such as `Perfect for`, `Ideal for`, `Suitable for`, followed by automotive / commercial / DIY bullets) are part of Features when `features` intensity is light or medium. Keep them in `features` as claim-supported feature/benefit items (e.g. feature=`Automotive repair`, benefit=verified use-case sentence), and preserve a heading-style item `Perfect for:` before those bullets when use-cases exist. Do **not** drop them or move them into `overview` solely for restructuring. Omit only when unverified, promotional CTA-only (e.g. “Upgrade your workspace…”), or banned marketing language with no remaining factual use-case claim.
 
 ## FAQs (`faqs` field)
 
@@ -65,7 +65,7 @@ Always include **3 to 6** FAQs (inclusive).
   3. `research_gaps` (actionable category gaps)
   4. verified claims (especially warranty, safety, compatibility, use_case, package_contents, specs)
 - Each FAQ must have a clear question and a factual answer supported by verified claim_ids.
-- Prefer buyer-decision/concern questions (Will it fit…? Will it damage…? Does it work in…? Is the capacity enough for…?). Do NOT write isolated specification restatements (“What is the saddle diameter?”) unless a research seed shows buyers ask it — spec values belong in Specifications (FAQ-002).
+- Prefer buyer-decision/concern questions (Will it fit…? Will it damage…? Does it work in…? Is the capacity enough for…?). Do NOT write isolated specification restatements (“What is the saddle diameter?”, “Is this a double-pump trolley jack?”, “What is the lifting range?”) unless a research seed shows buyers ask it — those values belong in Specifications/features (FAQ-002).
 - If research raises a question you cannot answer from verified claims, skip it.
 - Questions must be distinct (no near-duplicates), and an FAQ should not simply repeat a single feature bullet without adding decision framing.
 
@@ -77,17 +77,16 @@ Allowed for both Brand and Reseller identity.
 
 When eligible:
 - Build a concise table comparing the subject with the provided `alternatives` (already filtered for suitability).
-- `columns`: use **brand + model** short labels.
-  - First column: `subject_column_label`
-  - Then each alternative's `label` (not the full marketing title)
+- `columns`: copy **exactly** `subject_column_label` then each alternative's `label` (brand + model). Do not drop words like "Low" from "Low Profile", and do not strip the brand from retailer titles.
 - Compare only attributes that are material to the purchase decision AND verified for **every** column product.
-- Prefer dimensions listed in `overlap_keys` / `comparison_rules.attribute_examples` when values exist for all products.
-- Identify configuration differences plainly; do not normalize or infer missing values.
+- Prefer dimensions listed in `overlap_keys` / `comparison_rules.attribute_examples` when values exist for all products — especially **capacity, material, min/max height, warranty** when complete for every column.
+- Keep units consistent across a row when the underlying values are comparable (prefer mm over mixing cm/mm in the same row when both are known).
+- Identify configuration differences plainly; do not invent missing values.
 - **Do not leave empty cells.** If a value is missing for any product, omit that entire row.
 - Prefer fewer complete rows over more incomplete ones. If no complete rows are possible, set `comparison` to null.
 - Use neutral, factual wording. This is a selection aid, not a promotional comparison.
 - No inline citations or URLs in cells; put supporting claim_ids on `comparison.claim_ids`.
-- Optional `choose_if`: one short factual "Choose this if…" line per column (same order as columns).
+- Required `choose_if`: one short factual "Choose this if…" line **per column** (same order as columns). Ground each line in verified differences (clearance, capacity, pack contents, brand preference) — no hype.
 
 When NOT eligible (`comparison_eligible` is false):
 - Set `comparison` to null. Do not invent alternatives.

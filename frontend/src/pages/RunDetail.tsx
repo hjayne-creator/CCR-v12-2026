@@ -39,6 +39,10 @@ type Draft = {
   word_count?: number;
 };
 
+function isPerfectForHeading(feature: string): boolean {
+  return /^\s*perfect for:?\s*$/i.test(feature || "");
+}
+
 export default function RunDetail() {
   const { id } = useParams();
   const runId = Number(id);
@@ -126,6 +130,13 @@ export default function RunDetail() {
 
   function downloadMarkdown() {
     if (!draft) return;
+    const featureLines = (draft.features || []).flatMap((f, i) => {
+      if (isPerfectForHeading(f.feature)) {
+        return i === 0 ? ["Perfect for:"] : ["", "Perfect for:"];
+      }
+      // Blank line between items to match baseline Features spacing
+      return i === 0 ? [`- **${f.feature}** — ${f.benefit}`] : ["", `- **${f.feature}** — ${f.benefit}`];
+    });
     const lines = [
       `# ${draft.title}`,
       "",
@@ -133,7 +144,7 @@ export default function RunDetail() {
       ...(draft.overview || []).map((b) => b.text),
       "",
       "## Features",
-      ...(draft.features || []).map((f) => `- **${f.feature}** — ${f.benefit}`),
+      ...featureLines,
       "",
       "## Specifications",
       ...(draft.specifications || []).map((s) => `- ${s.attribute}: ${s.value}`),
@@ -410,13 +421,24 @@ export default function RunDetail() {
           </div>
           <div className="draft-block">
             <h3>Features</h3>
-            <ul>
+            <div>
               {(draft.features || []).map((f, i) => (
-                <li key={i}><strong>{f.feature}</strong> — {f.benefit}
-                  <div className="claim-ids">{(f.claim_ids || []).join(", ")}</div>
-                </li>
+                isPerfectForHeading(f.feature) ? (
+                  <div key={i} style={{ margin: "10px 0 6px" }}>
+                    <strong>{f.feature.replace(/\s*:\s*$/, "")}:</strong>
+                    <div className="claim-ids">{(f.claim_ids || []).join(", ")}</div>
+                  </div>
+                ) : (
+                  <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 8 }}>
+                    <span aria-hidden="true">•</span>
+                    <div>
+                      <strong>{f.feature}</strong> — {f.benefit}
+                      <div className="claim-ids">{(f.claim_ids || []).join(", ")}</div>
+                    </div>
+                  </div>
+                )
               ))}
-            </ul>
+            </div>
           </div>
           <div className="draft-block">
             <h3>Specifications</h3>
